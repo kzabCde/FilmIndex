@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { ScannerStudio } from "@/components/film-scanner/scanner-studio";
 import { RollLogbook } from "@/components/roll-logbook";
 import type { Locale } from "@/lib/i18n";
 import {
@@ -238,113 +239,6 @@ function ExpiredFilmTool({ isTh }: { isTh: boolean }) {
   </section>;
 }
 
-function NegativeConversionTool({ isTh }: { isTh: boolean }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const imageRef = useRef<HTMLImageElement | null>(null);
-  const [imageVersion, setImageVersion] = useState(0);
-  const [fileName, setFileName] = useState("");
-  const [autoMask, setAutoMask] = useState(true);
-  const [exposure, setExposure] = useState(0);
-  const [contrast, setContrast] = useState(0);
-  const [red, setRed] = useState(100);
-  const [green, setGreen] = useState(100);
-  const [blue, setBlue] = useState(100);
-
-  useEffect(() => {
-    const image = imageRef.current;
-    const canvas = canvasRef.current;
-    if (!image || !canvas) return;
-    const maxSide = 1800;
-    const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
-    const width = Math.max(1, Math.round(image.naturalWidth * scale));
-    const height = Math.max(1, Math.round(image.naturalHeight * scale));
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) return;
-    context.drawImage(image, 0, 0, width, height);
-    const frame = context.getImageData(0, 0, width, height);
-    const data = frame.data;
-
-    const border = Math.max(1, Math.floor(Math.min(width, height) * 0.04));
-    let rSum = 0, gSum = 0, bSum = 0, count = 0;
-    for (let y = 0; y < height; y += 4) {
-      for (let x = 0; x < width; x += 4) {
-        if (x >= border && x < width - border && y >= border && y < height - border) continue;
-        const i = (y * width + x) * 4;
-        rSum += data[i]; gSum += data[i + 1]; bSum += data[i + 2]; count += 1;
-      }
-    }
-    const mask = count > 0 ? [rSum / count, gSum / count, bSum / count] : [255, 255, 255];
-    const baseInv = mask.map((value) => 255 - value);
-    const exposureGain = Math.pow(2, exposure);
-    const contrastGain = Math.max(0, 1 + contrast / 100);
-    const channelGain = [red / 100, green / 100, blue / 100];
-
-    for (let i = 0; i < data.length; i += 4) {
-      for (let channel = 0; channel < 3; channel += 1) {
-        let value = 255 - data[i + channel];
-        if (autoMask) {
-          const black = baseInv[channel];
-          value = ((value - black) * 255) / Math.max(1, 255 - black);
-        }
-        value *= exposureGain;
-        value = (value - 128) * contrastGain + 128;
-        value *= channelGain[channel];
-        data[i + channel] = Math.max(0, Math.min(255, Math.round(value)));
-      }
-    }
-    context.putImageData(frame, 0, 0);
-  }, [imageVersion, autoMask, exposure, contrast, red, green, blue]);
-
-  function loadFile(file: File | undefined) {
-    if (!file || !file.type.startsWith("image/")) return;
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      imageRef.current = image;
-      setFileName(file.name);
-      setImageVersion((value) => value + 1);
-      URL.revokeObjectURL(url);
-    };
-    image.src = url;
-  }
-
-  function exportPng() {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${fileName.replace(/\.[^.]+$/, "") || "film-negative"}-positive.png`;
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }, "image/png");
-  }
-
-  return <section className="tool-card tool-detail-card negative-tool">
-    <div className="negative-upload">
-      <label className="negative-drop"><strong>{isTh ? "เลือกภาพเนกาทีฟ" : "Choose negative image"}</strong><span>{isTh ? "JPG / PNG / WebP · ประมวลผลใน browser" : "JPG / PNG / WebP · processed in your browser"}</span><input type="file" accept="image/*" onChange={(event) => loadFile(event.target.files?.[0])} /></label>
-      {fileName ? <span className="tool-status-pill">{fileName}</span> : null}
-    </div>
-    <div className="negative-workspace">
-      <div className="negative-preview"><canvas ref={canvasRef} /><span className="negative-placeholder">{fileName ? "" : (isTh ? "ภาพ Preview จะแสดงที่นี่" : "Preview appears here")}</span></div>
-      <div className="negative-controls">
-        <label className="toggle-row"><input type="checkbox" checked={autoMask} onChange={(event) => setAutoMask(event.target.checked)} /><span>{isTh ? "Auto orange-mask neutralization" : "Auto orange-mask neutralization"}</span></label>
-        <label><span>{isTh ? "Exposure" : "Exposure"} {exposure > 0 ? "+" : ""}{exposure.toFixed(1)} EV</span><input type="range" min="-3" max="3" step="0.1" value={exposure} onChange={(event) => setExposure(Number(event.target.value))} /></label>
-        <label><span>{isTh ? "Contrast" : "Contrast"} {contrast}</span><input type="range" min="-80" max="100" step="1" value={contrast} onChange={(event) => setContrast(Number(event.target.value))} /></label>
-        <label><span>Red {red}%</span><input type="range" min="25" max="200" value={red} onChange={(event) => setRed(Number(event.target.value))} /></label>
-        <label><span>Green {green}%</span><input type="range" min="25" max="200" value={green} onChange={(event) => setGreen(Number(event.target.value))} /></label>
-        <label><span>Blue {blue}%</span><input type="range" min="25" max="200" value={blue} onChange={(event) => setBlue(Number(event.target.value))} /></label>
-        <button type="button" className="tool-primary-button" onClick={exportPng} disabled={!fileName}>{isTh ? "Export PNG" : "Export PNG"}</button>
-      </div>
-    </div>
-    <p className="micro">{isTh ? "ไฟล์ภาพไม่ถูกอัปโหลด การ neutralize orange mask ใช้ค่าเฉลี่ยจากขอบภาพ จึงควรมีพื้นที่ฟิล์มฐานติดอยู่ในสแกนเพื่อผลลัพธ์ที่ดีขึ้น" : "The image is never uploaded. Orange-mask neutralization samples the image border, so leaving some unexposed film base in the scan can improve the starting result."}</p>
-  </section>;
-}
-
 export function ToolDetail({ slug, locale }: { slug: string; locale: Locale }) {
   const isTh = locale === "th";
   switch (slug) {
@@ -359,7 +253,8 @@ export function ToolDetail({ slug, locale }: { slug: string; locale: Locale }) {
     case "development": return <DevelopmentTool isTh={isTh} />;
     case "push-pull": return <PushPullTool isTh={isTh} />;
     case "expired-film": return <ExpiredFilmTool isTh={isTh} />;
-    case "negative-conversion": return <NegativeConversionTool isTh={isTh} />;
+    case "film-scanner": return <ScannerStudio locale={locale} initialMode="camera" />;
+    case "negative-conversion": return <ScannerStudio locale={locale} initialMode="import" />;
     default: return null;
   }
 }

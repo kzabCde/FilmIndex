@@ -2,6 +2,10 @@
 
 FilmIndex is a modern analog photography knowledge database and local-first shooting companion for films, cameras, lenses, techniques, discovery, comparison, field tools, and film-lab workflows.
 
+## Film Scanner Studio (development roadmap)
+
+See [M01–M08](docs/film-scanner-roadmap.md). The M01 studio adds `/tools/film-scanner` and preserves `/tools/negative-conversion` with a shared local converter. Camera capture is explicitly planned for M03, not available in M01.
+
 ## v0.8.0 scope — Database Depth & Data Quality
 
 v0.8.0 makes data provenance a first-class part of FilmIndex instead of treating every catalog field as equally certain.

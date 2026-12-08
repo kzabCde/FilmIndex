@@ -18,6 +18,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Scanner unit tests
+        run: npm run test:scanner
       - name: Typecheck
         run: npm run typecheck
       - name: Build
