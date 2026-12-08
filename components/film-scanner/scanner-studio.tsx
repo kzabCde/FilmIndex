@@ -10,7 +10,7 @@ import type { FilmStockOption } from "@/lib/film-scanner/darkroom";
 
 type StudioMode = "camera" | "import";
 
-export function ScannerStudio({ locale, initialMode, stocks=[],initialStock }: { locale: Locale; initialMode: StudioMode; stocks?:FilmStockOption[];initialStock?:string }) {
+export function ScannerStudio({ locale, initialMode, stocks=[],initialStock,initialRoll }: { locale: Locale; initialMode: StudioMode; stocks?:FilmStockOption[];initialStock?:string;initialRoll?:string }) {
   const [mode, setMode] = useState<StudioMode>(initialMode);
   const isTh = locale === "th";
   const [cameraInput,setCameraInput]=useState<CameraInput|null>(null);
@@ -40,7 +40,7 @@ export function ScannerStudio({ locale, initialMode, stocks=[],initialStock }: {
         <p className={styles.note}>{isTh ? "ภาพของคุณอยู่ในเบราว์เซอร์ ไม่ส่งไปยังเซิร์ฟเวอร์" : "Your images stay in this browser and are not sent to a server."}</p>
       </section>
       {mode==="camera"&&<CameraCapture isTh={isTh} onImport={()=>setMode("import")} onUse={input=>{setCameraInput(input);setMode("import");}}/>}
-      <div hidden={mode !== "import"}><NegativeConversionTool isTh={isTh} cameraInput={cameraInput} onBusyChange={setEditorBusy} stocks={stocks} initialStock={initialStock}/></div>
+      <div hidden={mode !== "import"}><NegativeConversionTool isTh={isTh} cameraInput={cameraInput} onBusyChange={setEditorBusy} stocks={stocks} initialStock={initialStock} initialRoll={initialRoll}/></div>
     </div>
   );
 }

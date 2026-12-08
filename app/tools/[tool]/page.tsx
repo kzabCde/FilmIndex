@@ -39,7 +39,7 @@ export default async function ToolPage({ params, searchParams }: { params: Promi
         <h1>{isTh ? tool.titleTh : tool.title}</h1>
         <p>{isTh ? tool.descriptionTh : tool.description}</p>
       </header>
-      {slug==="film-scanner"||slug==="negative-conversion" ? <ScannerStudio locale={locale} initialMode={slug==="film-scanner"&&!query.stock?"camera":"import"} stocks={films.map(({slug,name,iso,filmType,process})=>({slug,name,iso,filmType,process}))} initialStock={typeof query.stock==="string"?query.stock:undefined}/> : tool.category === "ecosystem" ? <EcosystemTool slug={tool.slug} locale={locale} /> : <ToolDetail slug={tool.slug} locale={locale} />}
+      {slug==="film-scanner"||slug==="negative-conversion" ? <ScannerStudio locale={locale} initialMode={slug==="film-scanner"&&!query.stock&&!query.roll?"camera":"import"} stocks={films.map(({slug,name,iso,filmType,process})=>({slug,name,iso,filmType,process}))} initialStock={typeof query.stock==="string"?query.stock:undefined} initialRoll={typeof query.roll==="string"?query.roll:undefined}/> : tool.category === "ecosystem" ? <EcosystemTool slug={tool.slug} locale={locale} /> : <ToolDetail slug={tool.slug} locale={locale} />}
       <footer className="tool-detail-footer"><Link href={`/tools${langQuery}`}>← {isTh ? "กลับไป Tool Hub" : "Back to Tool Hub"}</Link></footer>
     </section>
   );

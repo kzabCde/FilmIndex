@@ -7,7 +7,7 @@ This single draft PR is developed incrementally. No database migration, backend,
 - [x] M03 — mobile camera permission, live positive preview, capture and native fallback.
 - [x] M04 — frame detection, perspective, focus/exposure checks.
 - [x] M05 — digital darkroom editing and history.
-- [ ] M06 — batch/roll workflow.
+- [x] M06 — batch/roll workflow.
 - [ ] M07 — advanced formats and performance.
 - [ ] M08 — browser/device QA and release review.
 
@@ -60,3 +60,9 @@ Automated Chromium smoke tests now run against the production build (`npm run te
 - Local custom presets (up to 30) contain darkroom adjustments only, with validated schema, save/apply/delete; no source image, geometry, base or stock stored.
 - Film catalog stock picker uses slim server-provided metadata; stock detail page links to scanner with selected stock and generic family mode. No invented calibrated stock-specific color matrix.
 - Unit and Chromium tests cover identity, tone/curve, monochrome, histogram, halo parity, history, presets and grade export. Real-film color, performance and real devices remain unverified. No M06 batch workflow or database migration.
+
+## M06 scope
+
+- Multi-file queue (100 frames / 512 MiB source budget), sequential camera captures append via the existing editor handoff, named filmstrip with per-frame history, removal and retry. Only active decoded image is retained; source files and edits live in memory, not across reloads. No thumbnails or automatic multi-shot capture.
+- Apply color to all frames preserves their geometry and film base; explicit shared-base action uses the current calibrated base for consistent film/lighting. Sequential ZIP export decodes one additional frame at a time, preserves settings and full available geometry, reports failed frames in manifest, supports cancel and caps output at 256 MiB. ZIP uses stored entries and CRC32.
+- Optional existing Roll Logbook association, separate last-export count/date (not exposure counter); link from roll detail. No image persistence or cloud sync.

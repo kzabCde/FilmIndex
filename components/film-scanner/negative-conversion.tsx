@@ -10,8 +10,10 @@ import type { CameraInput } from "./camera-capture";
 import { FrameEditor } from "./frame-editor";
 import type { Quad } from "@/lib/film-scanner/frame";
 
-import {DEFAULT_DARKROOM,initialHistory,recordEdit,undoEdit,redoEdit,histogram,stockMode,type DarkroomSettings,type Histogram,type FilmStockOption} from "@/lib/film-scanner/darkroom";
+import {DEFAULT_DARKROOM,initialHistory,recordEdit,undoEdit,redoEdit,histogram,stockMode,type DarkroomSettings,type Histogram,type FilmStockOption,type History} from "@/lib/film-scanner/darkroom";
 import {DarkroomPanel,RGBHistogram} from "./darkroom-panel";
+import {queueCapacity,frameName,createZip,readRolls,readScanNotes,ROLL_KEY,SCAN_KEY,MAX_ZIP_BYTES,type RollOption} from "@/lib/film-scanner/batch";
+type QueueFrame={id:string;file:File;input?:CameraInput;history?:History<EditState>;failed?:boolean};
 type View = "positive" | "negative" | "calibration" | "split";
 type BaseMode = "auto" | "manual" | "off";
 type Loaded = {source:RasterSource; sample:ImageData; autoBase:RGB};
@@ -21,7 +23,7 @@ const ACCEPT="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 const rgbHex=(rgb:RGB)=>"#"+rgb.map(v=>Math.round(v).toString(16).padStart(2,"0")).join("");
 const hexRgb=(hex:string):RGB=>[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];
 
-export function NegativeConversionTool({isTh,cameraInput,onBusyChange,stocks=[],initialStock}:{isTh:boolean;cameraInput?:CameraInput|null;onBusyChange?:(busy:boolean)=>void;stocks?:FilmStockOption[];initialStock?:string}) {
+export function NegativeConversionTool({isTh,cameraInput,onBusyChange,stocks=[],initialStock,initialRoll}:{isTh:boolean;cameraInput?:CameraInput|null;onBusyChange?:(busy:boolean)=>void;stocks?:FilmStockOption[];initialStock?:string;initialRoll?:string}) {
   const t=(en:string,th:string)=>isTh?th:en;
   const canvasRef=useRef<HTMLCanvasElement>(null);
   const beforeRef=useRef<HTMLCanvasElement>(null);
@@ -47,6 +49,13 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange,stocks=[],
   const setRotation=(v:Rotation|((r:Rotation)=>Rotation))=>update("rotation",v);
   const setQuad=(v:Quad|null)=>update("quad",v);
   const selectedStock=stocks.find(s=>s.slug===stock);
+  const [queue,setQueue]=useState<QueueFrame[]>([]);
+  const [activeId,setActiveId]=useState("");
+  const [rolls,setRolls]=useState<RollOption[]>([]);
+  const [rollId,setRollId]=useState("");
+  const [batchStatus,setBatchStatus]=useState("");
+  const nextFrameId=useRef(0);
+  useEffect(()=>{try{const list=readRolls(localStorage.getItem(ROLL_KEY));setRolls(list);if(list.some(r=>r.id===initialRoll))setRollId(initialRoll??"");}catch{/* optional local metadata */}},[initialRoll]);
   const [frameOpen,setFrameOpen]=useState(false);
   const [view,setView]=useState<View>("positive");
   const [progress,setProgress]=useState<number|null>(null);
@@ -77,7 +86,7 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange,stocks=[],
     return ()=>cancelAnimationFrame(id);
   },[loaded,settings,baseMode,manualBase,crop,rotation,view,quad,darkroom]);
 
-  async function loadFile(file:File|undefined,input?:CameraInput){
+  async function loadFile(file:File|undefined,input?:CameraInput,target?:QueueFrame){
     if(!file||exportRef.current)return;
     const id=++loadId.current;setLoading(true);setError("");
     let next:RasterSource|undefined;
@@ -92,11 +101,13 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange,stocks=[],
       const value={source:next,sample,autoBase};
       loadedRef.current?.source.dispose();loadedRef.current=value;setLoaded(value);
       const chosen=stocks.find(s=>s.slug===stock);
-      setHistory(initialHistory(initialEdit(stock,input?.mode??(chosen?stockMode(chosen)??DEFAULT_SETTINGS.mode:DEFAULT_SETTINGS.mode),input?.base??autoBase,input?.base?"manual":"auto")));
+      setHistory(target?.history??initialHistory(initialEdit(stock,input?.mode??(chosen?stockMode(chosen)??DEFAULT_SETTINGS.mode:DEFAULT_SETTINGS.mode),input?.base??autoBase,input?.base?"manual":"auto")));
+      if(target){setActiveId(target.id);setQueue(q=>q.map(f=>f.id===target.id?{...f,failed:false}:f));}
       setFrameOpen(false);setView("positive");setPreviewError(false);setHist(null);
     }catch(e){
       next?.dispose();
       if(mounted.current&&id===loadId.current){
+        if(target)setQueue(q=>q.map(f=>f.id===target.id?{...f,failed:true}:f));
         const code=e instanceof RasterError?e.code:"decode";
         setError(code==="format"?t("Unsupported file. Select JPEG, PNG or WebP.","ไม่รองรับไฟล์นี้ กรุณาเลือก JPEG, PNG หรือ WebP"):
           code==="size"?t("File exceeds 80 MiB.","ไฟล์มีขนาดเกิน 80 MiB"):
@@ -105,8 +116,75 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange,stocks=[],
       }
     }finally{if(mounted.current&&id===loadId.current)setLoading(false);}
   }
+  function snapshot(){return queue.map(f=>f.id===activeId?{...f,history}:f);}
+  function addFiles(files:File[],input?:CameraInput){
+    if(!files.length||busy)return;
+    const accepted=queueCapacity(queue.map(f=>f.file),files);
+    const additions=files.slice(0,accepted).map(file=>({id:String(++nextFrameId.current),file,input}));
+    setBatchStatus(accepted<files.length?t("Queue limit: 100 frames / 512 MiB.","คิวสูงสุด 100 เฟรม / 512 MiB"):"");
+    if(!additions.length)return;
+    setQueue([...snapshot(),...additions]);void loadFile(additions[0].file,input,additions[0]);
+  }
+  function selectFrame(frame:QueueFrame){
+    if(busy||frame.id===activeId)return;
+    setQueue(snapshot());void loadFile(frame.file,frame.input,frame);
+  }
+  function removeFrame(id:string){
+    if(busy)return;
+    const remaining=snapshot().filter(f=>f.id!==id);setQueue(remaining);
+    if(id===activeId){
+      setActiveId("");loadedRef.current?.source.dispose();loadedRef.current=null;setLoaded(null);setHist(null);setFrameOpen(false);setView("positive");
+      if(remaining.length)void loadFile(remaining[0].file,remaining[0].input,remaining[0]);
+    }
+  }
+  function applyAll(includeBase:boolean){
+    if(!source||busy)return;
+    setQueue(snapshot().map(f=>{
+      if(f.id===activeId)return f;
+      const old=f.history??initialHistory(initialEdit(stock,f.input?.mode??settings.mode,f.input?.base??[255,255,255],f.input?.base?"manual":"auto"));
+      const next={...old.present,settings:{...settings},darkroom,stock,...(includeBase?{baseMode:"manual" as const,manualBase:base}:{})};
+      return {...f,history:recordEdit(old,next)};
+    }));
+    setBatchStatus(includeBase?t("Shared film base applied to other frames.","ใช้ฐานฟิล์มร่วมกับเฟรมอื่นแล้ว"):t("Color settings applied; each frame keeps its geometry and base.","ใช้ค่าสีร่วมกัน โดยคงกรอบและฐานฟิล์มแต่ละเฟรม"));
+  }
+  function recordRoll(count:number){
+    if(!rollId)return;
+    try{const notes=readScanNotes(localStorage.getItem(SCAN_KEY));localStorage.setItem(SCAN_KEY,JSON.stringify({...notes,[rollId]:{count,date:new Date().toISOString()}}));}catch{setBatchStatus(t("Unable to save roll scan metadata.","บันทึกข้อมูลการสแกนม้วนไม่สำเร็จ"));}
+  }
+  async function saveBatch(){
+    if(!queue.length||busy||exportRef.current)return;
+    const frames=snapshot(),controller=new AbortController();exportRef.current=controller;setProgress(0);setError("");setBatchStatus("");
+    const entries:{name:string;blob:Blob}[]=[],failed:string[]=[];let bytes=0;
+    try{
+      for(let i=0;i<frames.length;i++){
+        if(controller.signal.aborted)throw new DOMException("Cancelled","AbortError");
+        const f=frames[i];let raster:RasterSource|undefined;
+        try{
+          raster=await decodeRaster(f.file);
+          const temp=document.createElement("canvas");let auto:RGB;
+          try{const ctx=drawRaster(temp,raster,{crop:NO_CROP,rotation:0},720);auto=estimateFilmBase(ctx.getImageData(0,0,temp.width,temp.height).data,temp.width,temp.height);}finally{temp.width=1;temp.height=1;}
+          const chosen=stocks.find(s=>s.slug===stock);
+          const edit=f.history?.present??initialEdit(stock,f.input?.mode??(chosen?stockMode(chosen)??DEFAULT_SETTINGS.mode:DEFAULT_SETTINGS.mode),f.input?.base??auto,f.input?.base?"manual":"auto");
+          const calibrated=edit.baseMode==="manual"?edit.manualBase:edit.baseMode==="off"?[255,255,255] as RGB:auto;
+          const blob=await exportRaster(raster,{crop:edit.crop,rotation:edit.rotation,quad:edit.quad},{...edit.settings,base:calibrated},format,controller.signal,p=>{if(mounted.current)setProgress(Math.floor((i+p/100)*95/frames.length));},edit.darkroom);
+          if(bytes+blob.size>MAX_ZIP_BYTES)throw new RangeError("ZIP limit");
+          bytes+=blob.size;entries.push({name:frameName(f.file.name,i,format==="image/png"?"png":"jpg"),blob});
+        }catch(err){if(controller.signal.aborted||err instanceof RangeError&&err.message==="ZIP limit")throw err;failed.push(f.file.name);}
+        finally{raster?.dispose();}
+      }
+      if(!entries.length)throw new Error("No frames exported");
+      const manifest={version:1,rollId:rollId||null,exported:entries.map(e=>e.name),failed};
+      entries.push({name:"manifest.json",blob:new Blob([JSON.stringify(manifest,null,2)],{type:"application/json"})});
+      const blob=await createZip(entries,controller.signal);
+      if(!mounted.current||controller.signal.aborted)return;
+      const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="filmindex-roll.zip";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+      setBatchStatus(t(`Exported ${entries.length-1}/${frames.length} frames${failed.length?" — failed: "+failed.join(", "):""}`,`ส่งออก ${entries.length-1}/${frames.length} เฟรม${failed.length?" — ไม่สำเร็จ: "+failed.join(", "):""}`));
+      recordRoll(entries.length-1);
+    }catch(err){if(mounted.current&&!controller.signal.aborted)setError(err instanceof RangeError?t("ZIP exceeds 256 MiB. Export fewer frames or JPEG.","ZIP เกิน 256 MiB กรุณาส่งออกเฟรมน้อยลงหรือใช้ JPEG"):t("Batch export failed.","ส่งออกหลายเฟรมไม่สำเร็จ"));}
+    finally{if(exportRef.current===controller)exportRef.current=null;if(mounted.current)setProgress(null);}
+  }
   useEffect(()=>{
-    if(cameraInput&&consumedInput.current!==cameraInput){consumedInput.current=cameraInput;void loadFile(cameraInput.file,cameraInput);}
+    if(cameraInput&&consumedInput.current!==cameraInput){consumedInput.current=cameraInput;addFiles([cameraInput.file],cameraInput);}
   },[cameraInput]);
   function pickBase(event:React.PointerEvent<HTMLCanvasElement>){
     if(view!=="calibration"||!loaded||busy)return;
@@ -142,8 +220,18 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange,stocks=[],
   ];
   return <section className={`tool-card tool-detail-card ${styles.editor}`}>
     <label className="negative-drop"><strong>{t("Choose negative image","เลือกภาพเนกาทีฟ")}</strong><span>{t("JPEG / PNG / WebP · up to 80 MiB and 40 MP · local processing","JPEG / PNG / WebP · สูงสุด 80 MiB และ 40 MP · ประมวลผลในเครื่อง")}</span>
-      <input type="file" accept={ACCEPT} disabled={busy} onChange={e=>{void loadFile(e.target.files?.[0]);e.target.value="";}}/>
+      <input type="file" multiple accept={ACCEPT} disabled={busy} onChange={e=>{addFiles(Array.from(e.target.files??[]));e.target.value="";}}/>
     </label>
+    {queue.length>0&&<section className={styles.rollQueue} aria-label={t("Frame queue","คิวเฟรม")}>
+      <div className={styles.toolbar}><strong>{t("Film roll","ม้วนฟิล์ม")} · {queue.length} {t("frames","เฟรม")}</strong><span className="micro">{t("Files and edits remain in memory until you leave.","ไฟล์และการแก้ไขอยู่ในหน่วยความจำจนออกจากหน้า")}</span></div>
+      <div className={styles.filmstrip}>{queue.map((f,i)=><div key={f.id} className={styles.frameItem}><button type="button" aria-pressed={f.id===activeId} disabled={busy} onClick={()=>selectFrame(f)}><strong>{String(i+1).padStart(2,"0")}</strong><span>{f.file.name}</span><small>{f.failed?t("Decode failed","อ่านไม่สำเร็จ"):f.id===activeId?t("Editing","กำลังแก้ไข"):f.history?t("Edited / opened","แก้ไข / เปิดแล้ว"):t("Queued","รอประมวลผล")}</small></button><button type="button" aria-label={t(`Remove frame ${i+1}`,`ลบเฟรม ${i+1}`)} disabled={busy} onClick={()=>removeFrame(f.id)}>×</button></div>)}</div>
+      <div className={styles.toolbar}><button type="button" disabled={busy||!source||queue.length<2} onClick={()=>applyAll(false)}>{t("Apply color to all frames","ใช้ค่าสีกับทุกเฟรม")}</button><button type="button" disabled={busy||!source||queue.length<2||settings.mode==="slide"} onClick={()=>applyAll(true)}>{t("Share color & film base","ใช้สีและฐานฟิล์มร่วมกัน")}</button></div>
+      <span className="micro">{t("Use shared base only for the same film and lighting. Geometry stays per frame.","ใช้ฐานร่วมเฉพาะฟิล์มและแสงเดียวกัน กรอบภาพแยกตามเฟรม")}</span>
+      <label>{t("Link roll logbook","เชื่อมสมุดบันทึกม้วน")}<select data-no-search-enhance="true" disabled={busy} value={rollId} onChange={e=>setRollId(e.target.value)}><option value="">{t("No roll linked","ไม่เชื่อมม้วน")}</option>{rolls.map(r=><option key={r.id} value={r.id}>{r.film} · {r.camera}</option>)}</select></label>
+      <a href={`/tools/roll-logbook?lang=${isTh?"th":"en"}`}>{t("Open roll logbook","เปิดสมุดบันทึกม้วน")}</a>
+      <button type="button" className="tool-primary-button" disabled={busy} onClick={()=>void saveBatch()}>{t("Export roll ZIP","ส่งออกม้วน ZIP")}</button>
+    </section>}
+    {batchStatus&&<p role="status" className="micro">{batchStatus}</p>}
     {loading&&<p role="status">{t("Decoding image…","กำลังอ่านไฟล์ภาพ…")}</p>}
     {error&&<p role="alert" className={styles.error}>{error}</p>}
     {source&&<div className={styles.toolbar} role="group" aria-label={t("Editing history","ประวัติการแก้ไข")}><button type="button" disabled={busy||!history.past.length} onClick={()=>{setHistory(undoEdit);setFrameOpen(false);setView("positive");}}>{t("Undo","ย้อนกลับ")}</button><button type="button" disabled={busy||!history.future.length} onClick={()=>{setHistory(redoEdit);setFrameOpen(false);setView("positive");}}>{t("Redo","ทำซ้ำ")}</button><span className="micro">{t("Undo steps","จำนวนขั้นตอนย้อนหลัง")} · {history.past.length}/50</span></div>}
