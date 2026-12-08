@@ -6,6 +6,7 @@ import { decodeRaster, RasterError, type RasterSource } from "@/lib/film-scanner
 import { cropRect, NO_CROP, renderSize, rotateBy, type CropMargins, type Rotation } from "@/lib/film-scanner/geometry";
 import { drawRaster, renderPreview, exportRaster, type ExportFormat } from "@/lib/film-scanner/render";
 import styles from "./negative-editor.module.css";
+import type { CameraInput } from "./camera-capture";
 
 type View = "positive" | "negative" | "calibration";
 type BaseMode = "auto" | "manual" | "off";
@@ -14,7 +15,7 @@ const ACCEPT="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 const rgbHex=(rgb:RGB)=>"#"+rgb.map(v=>Math.round(v).toString(16).padStart(2,"0")).join("");
 const hexRgb=(hex:string):RGB=>[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];
 
-export function NegativeConversionTool({isTh}:{isTh:boolean}) {
+export function NegativeConversionTool({isTh,cameraInput,onBusyChange}:{isTh:boolean;cameraInput?:CameraInput|null;onBusyChange?:(busy:boolean)=>void}) {
   const t=(en:string,th:string)=>isTh?th:en;
   const canvasRef=useRef<HTMLCanvasElement>(null);
   const loadedRef=useRef<Loaded|null>(null);
@@ -34,6 +35,8 @@ export function NegativeConversionTool({isTh}:{isTh:boolean}) {
   const [progress,setProgress]=useState<number|null>(null);
   const [format,setFormat]=useState<ExportFormat>("image/jpeg");
   const busy=loading||progress!==null;
+  const consumedInput=useRef<CameraInput|null>(null);
+  useEffect(()=>{onBusyChange?.(busy);},[busy,onBusyChange]);
   const base:RGB=baseMode==="off"?[255,255,255]:baseMode==="manual"?manualBase:loaded?.autoBase??[255,255,255];
   const effective={...settings,base};
   const source=loaded?.source;
@@ -55,7 +58,7 @@ export function NegativeConversionTool({isTh}:{isTh:boolean}) {
     return ()=>cancelAnimationFrame(id);
   },[loaded,settings,baseMode,manualBase,crop,rotation,view]);
 
-  async function loadFile(file:File|undefined){
+  async function loadFile(file:File|undefined,input?:CameraInput){
     if(!file||exportRef.current)return;
     const id=++loadId.current;setLoading(true);setError("");
     let next:RasterSource|undefined;
@@ -69,8 +72,8 @@ export function NegativeConversionTool({isTh}:{isTh:boolean}) {
       const autoBase=estimateFilmBase(sample.data,sample.width,sample.height);
       const value={source:next,sample,autoBase};
       loadedRef.current?.source.dispose();loadedRef.current=value;setLoaded(value);
-      setManualBase(autoBase);setBaseMode("auto");setCrop(NO_CROP);setRotation(0);setView("positive");
-      setSettings(DEFAULT_SETTINGS);setPreviewError(false);
+      setManualBase(input?.base??autoBase);setBaseMode(input?.base?"manual":"auto");setCrop(NO_CROP);setRotation(0);setView("positive");
+      setSettings({...DEFAULT_SETTINGS,mode:input?.mode??DEFAULT_SETTINGS.mode});setPreviewError(false);
     }catch(e){
       next?.dispose();
       if(mounted.current&&id===loadId.current){
@@ -82,6 +85,9 @@ export function NegativeConversionTool({isTh}:{isTh:boolean}) {
       }
     }finally{if(mounted.current&&id===loadId.current)setLoading(false);}
   }
+  useEffect(()=>{
+    if(cameraInput&&consumedInput.current!==cameraInput){consumedInput.current=cameraInput;void loadFile(cameraInput.file,cameraInput);}
+  },[cameraInput]);
   function pickBase(event:React.PointerEvent<HTMLCanvasElement>){
     if(view!=="calibration"||!loaded||busy)return;
     const rect=event.currentTarget.getBoundingClientRect();

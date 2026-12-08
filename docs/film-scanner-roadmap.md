@@ -4,7 +4,7 @@ This single draft PR is developed incrementally. No database migration, backend,
 
 - [x] M01 — shared studio routes, responsive source selector, TH/EN, existing theme, extracted legacy conversion math, existing upload/PNG workflow and regression fixtures.
 - [x] M02 — robust decoding, profiles, film base calibration, manual geometry, full-resolution JPEG/PNG export.
-- [ ] M03 — mobile camera permission, live positive preview, capture and native fallback.
+- [x] M03 — mobile camera permission, live positive preview, capture and native fallback.
 - [ ] M04 — frame detection, perspective, focus/exposure checks.
 - [ ] M05 — digital darkroom editing and history.
 - [ ] M06 — batch/roll workflow.
@@ -19,7 +19,7 @@ The existing 8-bit border-mask/inversion math and 1,800 px limit are retained in
 
 ## Verification
 
-Run npm run test:scanner, npm run typecheck and npm run build (Node 22). Manually check both routes with lang=en/th, light/dark, mobile width, camera placeholder, import a JPEG/PNG/WebP, invalid/corrupt file, sliders, PNG download, and return to import after selecting Camera. Real device verification remains a future milestone. Keep the PR Draft until M08 review.
+Run npm run test:scanner, npm run typecheck and npm run build (Node 22). Manually check both routes with lang=en/th, light/dark, mobile width, camera start/stop and review, import a JPEG/PNG/WebP, invalid/corrupt file, sliders, PNG download, and return to import after selecting Camera. Real device verification remains a future milestone. Keep the PR Draft until M08 review.
 
 ## M02 scope
 
@@ -32,3 +32,12 @@ Run npm run test:scanner, npm run typecheck and npm run build (Node 22). Manuall
 M02 manual verification: import a real EXIF-rotated JPEG, PNG and WebP; compare original/positive, pick film base, test monochrome and slide, crop and rotate, check downloaded dimensions and orientation, cancel export, and verify on iOS/Android. Verify that no images are sent to network. Unit fixtures cover conversion, geometry, calibration, alpha and tile parity. Browser/device verification is not implied by unit/build checks.
 
 Automated Chromium smoke tests now run against the production build (`npm run test:scanner:browser` after installing Chromium with `npx playwright install chromium`). They check route compatibility, import, film-base sampling, crop, rotation, exported PNG dimensions and Thai invalid-file messaging. Real-device QA and real film color accuracy remain outstanding.
+
+## M03 scope
+
+- Camera mode opens only after an explicit Start action in a secure context; rear-facing preference and optional camera selection after permission. No audio, no upload.
+- Live negative/positive preview uses the existing M02 transform on a bounded 640 px frame, about 8 fps. Film type selection, optional preview film-base lock, format guides (35mm, 645, 6x6, 6x7; landscape/portrait), no automatic crop or focus/exposure lock claims.
+- Capture prefers ImageCapture.takePhoto when available; falls back to the full video frame, not the small live canvas. Device camera input uses capture=environment as a browser hint; JPEG/PNG/WebP only, HEIC/RAW still deferred.
+- Review original dimensions and capture method; Retake discards the photo; Use photo passes the original file and film mode to M02. Locked base only carries into the editor for video-frame capture; still/native images are recalibrated because their exposure may differ. The original import/editor state is retained until acceptance.
+- Stop, switching modes, background/pagehide, navigation and permission races release tracks; stale captures are discarded. Camera access errors include actionable import/native fallback.
+- Tests cover synthetic camera stream, positive/negative preview, capture, retake, editor handoff, camera release, native file fallback and denied permission. Real devices and camera hardware/optical quality remain unverified. M04 auto frame detection is not started.

@@ -2,14 +2,14 @@ import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 test("shared studio imports a large negative, compares, crops, rotates and exports full size",async({page})=>{
   await page.goto("/tools/film-scanner?lang=en");
-  await expect(page.getByText("Camera capture is not available yet")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Start camera"})).toBeVisible();
   await page.getByRole("button",{name:"Import an image"}).click();
   const payload=await page.evaluate(()=>{
     const c=document.createElement("canvas");c.width=2400;c.height=1600;
     const ctx=c.getContext("2d");ctx.fillStyle="#dc9650";ctx.fillRect(0,0,2400,1600);ctx.fillStyle="#643c20";ctx.fillRect(100,100,2200,1400);
     return c.toDataURL("image/png").split(",")[1];
   });
-  await page.locator('input[type="file"]').setInputFiles({name:"negative.png",mimeType:"image/png",buffer:Buffer.from(payload,"base64")});
+  await page.locator('input[type="file"]').filter({visible:true}).setInputFiles({name:"negative.png",mimeType:"image/png",buffer:Buffer.from(payload,"base64")});
   await expect(page.getByText("negative.png · 2400 × 1600 px")).toBeVisible();
   const canvas=page.locator('canvas[aria-label="Film image preview"]');
   await expect.poll(()=>canvas.evaluate(c=>c.width)).toBe(1800);
@@ -33,7 +33,7 @@ test("shared studio imports a large negative, compares, crops, rotates and expor
 test("legacy URL retains import and reports invalid file in Thai",async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.goto("/tools/negative-conversion?lang=th");
-  const file=page.locator('input[type="file"]');
+  const file=page.locator('input[type="file"]').filter({visible:true});
   await expect(file).toBeVisible();
   await file.setInputFiles({name:"fake.jpg",mimeType:"image/jpeg",buffer:Buffer.from("bad")});
   await expect(page.getByRole("alert").filter({hasText:"ไม่รองรับไฟล์นี้"})).toBeVisible();
@@ -50,7 +50,7 @@ test("EXIF orientation is normalized and JPEG export keeps oriented dimensions",
   // APP1 EXIF, little-endian TIFF, one IFD0 orientation SHORT with value 6 (90 degrees CW).
   const exif=Buffer.from("ffe1002245786966000049492a0008000000010012010300010000000600000000000000","hex");
   const oriented=Buffer.concat([original.subarray(0,2),exif,original.subarray(2)]);
-  await page.locator('input[type="file"]').setInputFiles({name:"oriented.jpg",mimeType:"image/jpeg",buffer:oriented});
+  await page.locator('input[type="file"]').filter({visible:true}).setInputFiles({name:"oriented.jpg",mimeType:"image/jpeg",buffer:oriented});
   await expect(page.getByText("oriented.jpg · 32 × 64 px")).toBeVisible();
   const pending=page.waitForEvent("download");
   await page.getByRole("button",{name:"Export full resolution"}).click();

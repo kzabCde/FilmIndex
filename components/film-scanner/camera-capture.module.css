@@ -1,0 +1,22 @@
+.camera{display:grid;gap:14px;min-width:0;border:1px solid var(--line);padding:clamp(12px,3vw,24px);background:var(--panel)}
+.top,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.top{justify-content:space-between}.top h3,.top p{margin:0}.top p{margin-top:6px}
+.stage{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+.frame{max-height:55vh;display:grid;place-items:center;position:relative;background:#171716;min-height:180px;overflow:hidden;min-width:0}
+.frame canvas{display:block;max-width:100%;max-height:55vh;width:auto;height:auto;object-fit:contain}
+.frame canvas[hidden]{display:none}
+.guide{position:absolute;inset:0;pointer-events:none;width:100%;height:100%;max-width:100%;max-height:100%;filter:drop-shadow(0 0 2px #000)}
+.empty{display:grid;place-items:center;min-height:200px;color:#ddd;text-align:center;padding:12px}
+.video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.controls{display:grid;gap:10px;min-width:0}
+.controls label,.native{display:grid;gap:6px;min-width:0;font-size:13px}
+.controls select{min-height:44px;max-width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);font:inherit}
+.camera button:not(:global(.tool-primary-button)){min-height:44px;padding:8px 12px;background:var(--bg);color:var(--text);border:1px solid var(--line);font:inherit;cursor:pointer}
+.camera button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:-2px}
+.camera button:disabled{opacity:.5;cursor:not-allowed}
+.native{border:1px solid var(--line);padding:8px;background:var(--bg);max-width:100%}
+.native input{max-width:100%}
+.notice{border:1px solid var(--line);padding:10px;margin:0;color:var(--text)}
+.review{display:grid;gap:8px;min-width:0}.review img{max-height:60vh;max-width:100%;width:auto;height:auto;object-fit:contain;justify-self:center;background:#171716}
+.camera button:focus-visible,.camera select:focus-visible,.native input:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+@media(max-width:760px){.stage{grid-template-columns:minmax(0,1fr)}.frame canvas{max-height:48vh}.actions>*{max-width:100%}}
