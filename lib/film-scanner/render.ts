@@ -2,6 +2,16 @@ import type { RasterSource } from "./decoder";
 import { cropRect, renderSize, type CropMargins, type Rotation } from "./geometry";
 import { createFilmTransform, type ConversionSettings } from "./conversion";
 import { quadSize, projectiveMap, warpTile, type Quad } from "./frame";
+import {createDarkroomTransform,detailRows,type DarkroomSettings} from "./darkroom";
+function applyDetail(ctx:CanvasRenderingContext2D,y:number,rows:number,settings:DarkroomSettings,previous:Uint8ClampedArray|null){
+  const w=ctx.canvas.width,h=ctx.canvas.height,top=Math.max(0,y-1),bottom=Math.min(h,y+rows+1);
+  const raw=ctx.getImageData(0,top,w,bottom-top);
+  if(previous&&y>0)raw.data.set(previous,0);
+  const last=raw.data.slice((y-top+rows-1)*w*4,(y-top+rows)*w*4);
+  const output=detailRows(raw.data,w,bottom-top,y-top,rows,settings);
+  const tile=ctx.createImageData(w,rows);tile.data.set(output);ctx.putImageData(tile,0,y);
+  return last;
+}
 export type Geometry={crop:CropMargins;rotation:Rotation;quad?:Quad|null};
 export function geometrySize(source:Pick<RasterSource,"width"|"height">,geometry:Geometry,maxSide?:number){
   const bounds=geometry.quad?quadSize(geometry.quad,source.width,source.height):source;
@@ -40,28 +50,32 @@ export function drawRaster(canvas:HTMLCanvasElement,source:RasterSource,geometry
   ctx.restore();
   return ctx;
 }
-export function renderPreview(canvas:HTMLCanvasElement,source:RasterSource,geometry:Geometry,maxSide:number,settings?:ConversionSettings){
+export function renderPreview(canvas:HTMLCanvasElement,source:RasterSource,geometry:Geometry,maxSide:number,settings?:ConversionSettings,darkroom?:DarkroomSettings){
   const ctx=drawRaster(canvas,source,geometry,maxSide);
-  if(settings){const frame=ctx.getImageData(0,0,canvas.width,canvas.height);createFilmTransform(settings)(frame.data);ctx.putImageData(frame,0,0);}
+  if(settings){const frame=ctx.getImageData(0,0,canvas.width,canvas.height);createFilmTransform(settings)(frame.data);if(darkroom)createDarkroomTransform(darkroom,settings.mode==="black-white")(frame.data);ctx.putImageData(frame,0,0);
+    if(darkroom&&(darkroom.sharpen||darkroom.denoise))applyDetail(ctx,0,canvas.height,darkroom,null);}
 }
 export type ExportFormat="image/jpeg"|"image/png";
-export async function exportRaster(source:RasterSource,geometry:Geometry,settings:ConversionSettings,format:ExportFormat,signal:AbortSignal,onProgress:(value:number)=>void):Promise<Blob>{
+export async function exportRaster(source:RasterSource,geometry:Geometry,settings:ConversionSettings,format:ExportFormat,signal:AbortSignal,onProgress:(value:number)=>void,darkroom?:DarkroomSettings):Promise<Blob>{
   const canvas=document.createElement("canvas");
   const check=()=>{if(signal.aborted)throw new DOMException("Export cancelled","AbortError");};
   try{
     check();
     const warp=geometry.quad?prepareWarp(canvas,source,geometry):null;
     const ctx=warp?warp.ctx:drawRaster(canvas,source,geometry);
-    const transform=createFilmTransform(settings);
+    const convert=createFilmTransform(settings),grade=darkroom?createDarkroomTransform(darkroom,settings.mode==="black-white"):null;
+    const transform=(data:Uint8ClampedArray)=>{convert(data);grade?.(data);};
+    const detail=!!(darkroom&&(darkroom.sharpen||darkroom.denoise));
     // Bound working RGBA memory; the full output canvas remains full-resolution.
     const rows=Math.max(1,Math.min(128,Math.floor(1_000_000/canvas.width)));
     for(let y=0;y<canvas.height;y+=rows){
       check();
       const height=Math.min(rows,canvas.height-y);
       if(warp)warp.write(y,height,transform);else{const frame=ctx.getImageData(0,y,canvas.width,height);transform(frame.data);ctx.putImageData(frame,0,y);}
-      onProgress(Math.round(95*Math.min(canvas.height,y+rows)/canvas.height));
+      onProgress(Math.round((detail?50:95)*Math.min(canvas.height,y+rows)/canvas.height));
       await new Promise<void>(resolve=>setTimeout(resolve,0));
     }
+    if(detail&&darkroom){let previous:Uint8ClampedArray|null=null;for(let y=0;y<canvas.height;y+=rows){check();previous=applyDetail(ctx,y,Math.min(rows,canvas.height-y),darkroom,previous);onProgress(50+Math.round(45*Math.min(canvas.height,y+rows)/canvas.height));await new Promise<void>(resolve=>setTimeout(resolve,0));}}
     check();
     if(format==="image/jpeg"){ctx.globalCompositeOperation="destination-over";ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);}
     const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value&&value.size&&value.type===format?resolve(value):reject(new Error("Export encoding unavailable")),format,0.95));

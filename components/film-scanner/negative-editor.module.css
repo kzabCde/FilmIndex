@@ -21,3 +21,5 @@
 .editor button:disabled{opacity:.55;cursor:not-allowed}
 .editor button:focus-visible,.editor input:focus-visible,.editor select:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 @media(max-width:760px){.workspace{grid-template-columns:minmax(0,1fr)}.preview{min-height:180px}.preview canvas{max-height:50vh}.exportRow{align-items:stretch}.exportRow label{flex:1 1 130px}}
+
+.canvasWrap{position:relative;max-width:100%;min-width:0;width:fit-content;margin:auto}.canvasWrap[hidden]{display:none}.canvasWrap .before{position:absolute;inset:0;width:100%;height:100%;max-height:none;pointer-events:none}.split{display:grid;gap:5px;font-size:12px}.split input{width:100%;accent-color:var(--text)}.toolbar button{white-space:normal}.controls a{font-size:13px;overflow-wrap:anywhere;text-decoration:underline}

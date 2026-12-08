@@ -45,6 +45,7 @@ export default async function FilmDetail({ params, searchParams }: { params: Pro
           <p className="lede">{pick(locale, film.description, film.descriptionTh)}</p>
           <div className="facts"><span>ISO <strong>{film.iso}</strong></span><span>{filmTypeLabel(film.filmType, locale)}</span><span>{film.process}</span><span>{film.formats.join(" / ")}</span></div>
           <FavoriteButton slug={film.slug} locale={locale} />
+          <Link className="back-link" href={`/tools/film-scanner?lang=${locale}&stock=${encodeURIComponent(film.slug)}`}>{locale==="th"?"สแกนฟิล์มรุ่นนี้ →":"Scan this film →"}</Link>
         </div>
       </div>
 

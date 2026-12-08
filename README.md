@@ -4,7 +4,7 @@ FilmIndex is a modern analog photography knowledge database and local-first shoo
 
 ## Film Scanner Studio (development roadmap)
 
-See [M01–M08](docs/film-scanner-roadmap.md). The M04 studio provides `/tools/film-scanner` and preserves `/tools/negative-conversion` with a shared local converter. It supports JPEG/PNG/WebP, generic density-based negative conversion, film base sampling, crop/rotation and full-resolution JPEG/PNG output subject to device limits. Camera mode provides live negative/positive preview, visual format guides, still/video capture with review, and native device-camera fallback; actual capture resolution depends on the browser/device. The editor also includes heuristic frame detection, manual four-point perspective correction and live detail/clipping estimates.
+See [M01–M08](docs/film-scanner-roadmap.md). The M05 studio provides `/tools/film-scanner` and preserves `/tools/negative-conversion` with a shared local converter. It supports JPEG/PNG/WebP, generic density-based negative conversion, film base sampling, crop/rotation and full-resolution JPEG/PNG output subject to device limits. Camera mode provides live negative/positive preview, visual format guides, still/video capture with review, and native device-camera fallback; actual capture resolution depends on the browser/device. The editor also includes heuristic frame detection, manual four-point perspective correction and live detail/clipping estimates. M05 adds RGB histogram, tone/color curves, detail filters, undo/redo, comparison, local presets and stock metadata.
 
 ## v0.8.0 scope — Database Depth & Data Quality
 

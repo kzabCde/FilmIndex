@@ -6,7 +6,7 @@ This single draft PR is developed incrementally. No database migration, backend,
 - [x] M02 — robust decoding, profiles, film base calibration, manual geometry, full-resolution JPEG/PNG export.
 - [x] M03 — mobile camera permission, live positive preview, capture and native fallback.
 - [x] M04 — frame detection, perspective, focus/exposure checks.
-- [ ] M05 — digital darkroom editing and history.
+- [x] M05 — digital darkroom editing and history.
 - [ ] M06 — batch/roll workflow.
 - [ ] M07 — advanced formats and performance.
 - [ ] M08 — browser/device QA and release review.
@@ -50,3 +50,13 @@ Automated Chromium smoke tests now run against the production build (`npm run te
 - Live camera estimates central detail using Laplacian variance and clipping from unconverted pixels at about 1 Hz; not a calibrated focus/exposure measurement. No automatic shutter, hardware lock, or real-film accuracy claims.
 - M03 regression: camera device selector has explicit accessible name; synthetic test polls safely. M04 fixtures cover detection, invalid geometry, mapping, rotation, quality, and browser export dimensions.
 - Real-world difficult frames, optical accuracy, iOS/Android and memory stress remain to be verified. No new dependencies, backend, or database migration.
+
+## M05 scope
+
+- Post-conversion tone controls (highlights/shadows/whites/blacks), relative white balance (temperature/tint), saturation/vibrance, five-point master and individual RGB curves with linear interpolation. Neutral controls are identity; monochrome stays neutral. Generic sRGB, not Kelvin or measured film profiles.
+- Histogram (RGB/luminance, 64 bins) from the current rendered preview. Split view compares default conversion against edited output at identical geometry/base/mode. Original negative view remains separate.
+- Basic pixel-radius sharpening and edge-aware noise reduction; second pass with a one-row untouched halo prevents export strip seams. Preview scale can change the perceived detail; grain may be softened.
+- Unified non-destructive history for color, base, geometry, film stock and darkroom values, bounded to 50 steps with short same-control coalescing; new image clears history. Undo/redo are in-memory, not session persistence.
+- Local custom presets (up to 30) contain darkroom adjustments only, with validated schema, save/apply/delete; no source image, geometry, base or stock stored.
+- Film catalog stock picker uses slim server-provided metadata; stock detail page links to scanner with selected stock and generic family mode. No invented calibrated stock-specific color matrix.
+- Unit and Chromium tests cover identity, tone/curve, monochrome, histogram, halo parity, history, presets and grade export. Real-film color, performance and real devices remain unverified. No M06 batch workflow or database migration.
