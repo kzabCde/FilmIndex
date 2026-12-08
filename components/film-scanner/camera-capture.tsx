@@ -117,7 +117,7 @@ export function CameraCapture({isTh,onUse,onImport}:{isTh:boolean;onUse:(input:C
     failed:t("Unable to start camera. Use device camera or import.","เปิดกล้องไม่สำเร็จ ลองใช้กล้องของเครื่องหรือนำเข้าไฟล์"),
     interrupted:t("Camera stopped. Start again when ready.","หยุดกล้องแล้ว เปิดใหม่เมื่อพร้อม"),
     capture:t("Unable to capture a supported photo. Try again or use device camera.","จับภาพไม่สำเร็จ ลองใหม่หรือใช้กล้องของเครื่อง"),
-    file:t("Unable to read this photo. Use JPEG, PNG or WebP within 80 MiB / 40 MP; HEIC/RAW are not supported yet.","อ่านภาพไม่สำเร็จ ใช้ JPEG, PNG หรือ WebP ไม่เกิน 80 MiB / 40 MP ยังไม่รองรับ HEIC/RAW")
+    file:t("Unable to read this photo. Use JPEG, PNG, WebP, baseline TIFF or browser-supported HEIC within 80 MiB / 40 MP; RAW is unsupported.","อ่านภาพไม่สำเร็จ ใช้ JPEG, PNG, WebP, TIFF พื้นฐาน หรือ HEIC ที่เบราว์เซอร์รองรับ ไม่เกิน 80 MiB / 40 MP ยังไม่รองรับ RAW")
   };
   const active=status==="live"||(status==="capturing"&&!!stream.current);
   const ratio=portrait?1/ratios[guide]:ratios[guide];

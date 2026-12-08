@@ -3,6 +3,7 @@ import { cropRect, renderSize, type CropMargins, type Rotation } from "./geometr
 import { createFilmTransform, type ConversionSettings } from "./conversion";
 import { quadSize, projectiveMap, warpTile, type Quad } from "./frame";
 import {createDarkroomTransform,detailRows,type DarkroomSettings} from "./darkroom";
+import {createTileProcessor} from "./tile-processor";
 function applyDetail(ctx:CanvasRenderingContext2D,y:number,rows:number,settings:DarkroomSettings,previous:Uint8ClampedArray|null){
   const w=ctx.canvas.width,h=ctx.canvas.height,top=Math.max(0,y-1),bottom=Math.min(h,y+rows+1);
   const raw=ctx.getImageData(0,top,w,bottom-top);
@@ -59,19 +60,22 @@ export type ExportFormat="image/jpeg"|"image/png";
 export async function exportRaster(source:RasterSource,geometry:Geometry,settings:ConversionSettings,format:ExportFormat,signal:AbortSignal,onProgress:(value:number)=>void,darkroom?:DarkroomSettings):Promise<Blob>{
   const canvas=document.createElement("canvas");
   const check=()=>{if(signal.aborted)throw new DOMException("Export cancelled","AbortError");};
+  let processor:ReturnType<typeof createTileProcessor>|undefined;
   try{
     check();
     const warp=geometry.quad?prepareWarp(canvas,source,geometry):null;
     const ctx=warp?warp.ctx:drawRaster(canvas,source,geometry);
     const convert=createFilmTransform(settings),grade=darkroom?createDarkroomTransform(darkroom,settings.mode==="black-white"):null;
     const transform=(data:Uint8ClampedArray)=>{convert(data);grade?.(data);};
+    processor=createTileProcessor(settings,darkroom,transform,signal);
     const detail=!!(darkroom&&(darkroom.sharpen||darkroom.denoise));
     // Bound working RGBA memory; the full output canvas remains full-resolution.
     const rows=Math.max(1,Math.min(128,Math.floor(1_000_000/canvas.width)));
     for(let y=0;y<canvas.height;y+=rows){
       check();
       const height=Math.min(rows,canvas.height-y);
-      if(warp)warp.write(y,height,transform);else{const frame=ctx.getImageData(0,y,canvas.width,height);transform(frame.data);ctx.putImageData(frame,0,y);}
+      if(warp)warp.write(y,height);
+      const frame=ctx.getImageData(0,y,canvas.width,height);await processor.run(frame.data);ctx.putImageData(frame,0,y);
       onProgress(Math.round((detail?50:95)*Math.min(canvas.height,y+rows)/canvas.height));
       await new Promise<void>(resolve=>setTimeout(resolve,0));
     }
@@ -80,5 +84,5 @@ export async function exportRaster(source:RasterSource,geometry:Geometry,setting
     if(format==="image/jpeg"){ctx.globalCompositeOperation="destination-over";ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);}
     const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value&&value.size&&value.type===format?resolve(value):reject(new Error("Export encoding unavailable")),format,0.95));
     check();onProgress(100);return blob;
-  }finally{canvas.width=1;canvas.height=1;}
+  }finally{processor?.dispose();canvas.width=1;canvas.height=1;}
 }

@@ -8,7 +8,7 @@ This single draft PR is developed incrementally. No database migration, backend,
 - [x] M04 — frame detection, perspective, focus/exposure checks.
 - [x] M05 — digital darkroom editing and history.
 - [x] M06 — batch/roll workflow.
-- [ ] M07 — advanced formats and performance.
+- [x] M07 (partial advanced formats; see limitations) — advanced formats and performance.
 - [ ] M08 — browser/device QA and release review.
 
 ## M01 scope
@@ -66,3 +66,10 @@ Automated Chromium smoke tests now run against the production build (`npm run te
 - Multi-file queue (100 frames / 512 MiB source budget), sequential camera captures append via the existing editor handoff, named filmstrip with per-frame history, removal and retry. Only active decoded image is retained; source files and edits live in memory, not across reloads. No thumbnails or automatic multi-shot capture.
 - Apply color to all frames preserves their geometry and film base; explicit shared-base action uses the current calibrated base for consistent film/lighting. Sequential ZIP export decodes one additional frame at a time, preserves settings and full available geometry, reports failed frames in manifest, supports cancel and caps output at 256 MiB. ZIP uses stored entries and CRC32.
 - Optional existing Roll Logbook association, separate last-export count/date (not exposure counter); link from roll detail. No image persistence or cloud sync.
+
+## M07 scope
+
+- Classic baseline TIFF (uncompressed contiguous strips, unsigned 8/16-bit grayscale/RGB, EXIF/TIFF orientation 1–8). Quantizes to 8-bit sRGB working raster; no true 16-bit pipeline, TIFF output, ICC transform, compressed/tiled TIFF, BigTIFF, or RAW decoder. 80 MiB/40 MP guards remain; many 16-bit high-resolution TIFFs exceed them.
+- HEIC/HEIF container recognition with browser-native decode only; capability is device dependent, explicit JPEG/PNG conversion fallback if unavailable. No codec bundled.
+- Export color tile processing uses a dedicated module worker with transferable buffer copy, cancellation, timeout, CPU fallback and disposal. Geometry, preview, detail filters, image decode and encoding still use main thread. No WebGL acceleration; full raster memory and device canvas limits remain.
+- PNG and VP8X dimension preflight, TIFF validates strips/pixels before output allocation. No silent output resizing.

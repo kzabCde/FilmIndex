@@ -19,7 +19,7 @@ type BaseMode = "auto" | "manual" | "off";
 type Loaded = {source:RasterSource; sample:ImageData; autoBase:RGB};
 type EditState={settings:ConversionSettings;baseMode:BaseMode;manualBase:RGB;crop:CropMargins;rotation:Rotation;quad:Quad|null;darkroom:DarkroomSettings;stock:string};
 function initialEdit(stock="",mode:FilmMode="color-negative",base:RGB=[255,255,255],baseMode:BaseMode="auto"):EditState{return {settings:{...DEFAULT_SETTINGS,mode},baseMode,manualBase:base,crop:NO_CROP,rotation:0,quad:null,darkroom:DEFAULT_DARKROOM,stock};}
-const ACCEPT="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+const ACCEPT="image/jpeg,image/png,image/webp,image/tiff,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.tif,.tiff,.heic,.heif";
 const rgbHex=(rgb:RGB)=>"#"+rgb.map(v=>Math.round(v).toString(16).padStart(2,"0")).join("");
 const hexRgb=(hex:string):RGB=>[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];
 
@@ -109,9 +109,10 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange,stocks=[],
       if(mounted.current&&id===loadId.current){
         if(target)setQueue(q=>q.map(f=>f.id===target.id?{...f,failed:true}:f));
         const code=e instanceof RasterError?e.code:"decode";
-        setError(code==="format"?t("Unsupported file. Select JPEG, PNG or WebP.","ไม่รองรับไฟล์นี้ กรุณาเลือก JPEG, PNG หรือ WebP"):
+        setError(code==="format"?t("Unsupported file. Select JPEG, PNG, WebP, baseline TIFF or browser-supported HEIC.","ไม่รองรับไฟล์นี้ กรุณาเลือก JPEG, PNG, WebP, TIFF แบบพื้นฐาน หรือ HEIC ที่เบราว์เซอร์รองรับ"):
           code==="size"?t("File exceeds 80 MiB.","ไฟล์มีขนาดเกิน 80 MiB"):
           code==="pixels"?t("Image exceeds the 40 MP limit.","ภาพมีความละเอียดเกิน 40 MP"):
+          code==="advanced"?t("Unsupported TIFF variant or HEIC decoder unavailable. Convert to JPEG or PNG first.","ไม่รองรับ TIFF รูปแบบนี้ หรือเบราว์เซอร์ไม่มีตัวอ่าน HEIC กรุณาแปลงเป็น JPEG หรือ PNG ก่อน"):
           t("Could not decode this image. Try another file.","ไม่สามารถอ่านภาพนี้ได้ กรุณาลองไฟล์อื่น"));
       }
     }finally{if(mounted.current&&id===loadId.current)setLoading(false);}
@@ -219,7 +220,7 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange,stocks=[],
     ["red",t("Red (%)","แดง (%)"),25,200,1],["green",t("Green (%)","เขียว (%)"),25,200,1],["blue",t("Blue (%)","น้ำเงิน (%)"),25,200,1]
   ];
   return <section className={`tool-card tool-detail-card ${styles.editor}`}>
-    <label className="negative-drop"><strong>{t("Choose negative image","เลือกภาพเนกาทีฟ")}</strong><span>{t("JPEG / PNG / WebP · up to 80 MiB and 40 MP · local processing","JPEG / PNG / WebP · สูงสุด 80 MiB และ 40 MP · ประมวลผลในเครื่อง")}</span>
+    <label className="negative-drop"><strong>{t("Choose negative image","เลือกภาพเนกาทีฟ")}</strong><span>{t("JPEG / PNG / WebP / baseline TIFF / supported HEIC · 80 MiB / 40 MP · local","JPEG / PNG / WebP / TIFF พื้นฐาน / HEIC ที่รองรับ · 80 MiB / 40 MP · ในเครื่อง")}</span>
       <input type="file" multiple accept={ACCEPT} disabled={busy} onChange={e=>{addFiles(Array.from(e.target.files??[]));e.target.value="";}}/>
     </label>
     {queue.length>0&&<section className={styles.rollQueue} aria-label={t("Frame queue","คิวเฟรม")}>
@@ -235,6 +236,7 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange,stocks=[],
     {loading&&<p role="status">{t("Decoding image…","กำลังอ่านไฟล์ภาพ…")}</p>}
     {error&&<p role="alert" className={styles.error}>{error}</p>}
     {source&&<div className={styles.toolbar} role="group" aria-label={t("Editing history","ประวัติการแก้ไข")}><button type="button" disabled={busy||!history.past.length} onClick={()=>{setHistory(undoEdit);setFrameOpen(false);setView("positive");}}>{t("Undo","ย้อนกลับ")}</button><button type="button" disabled={busy||!history.future.length} onClick={()=>{setHistory(redoEdit);setFrameOpen(false);setView("positive");}}>{t("Redo","ทำซ้ำ")}</button><span className="micro">{t("Undo steps","จำนวนขั้นตอนย้อนหลัง")} · {history.past.length}/50</span></div>}
+    {source?.bitDepth===16&&<p className="micro">{t("16-bit TIFF input is converted to 8-bit for editing and export.","TIFF ต้นฉบับ 16-bit ถูกแปลงเป็น 8-bit สำหรับการแก้ไขและส่งออก")}</p>}
     {source&&<p className={styles.file}>{source.file.name} · {source.width} × {source.height} px</p>}
     <div className={styles.workspace}>
       <div className={styles.previewColumn}>

@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test:scanner": "node --experimental-strip-types --test tests/film-scanner/negative-engine.test.mjs tests/film-scanner/conversion.test.mjs tests/film-scanner/decoder.test.mjs tests/film-scanner/frame.test.mjs tests/film-scanner/darkroom.test.mjs tests/film-scanner/batch.test.mjs",
+    "test:scanner": "node --experimental-strip-types --test tests/film-scanner/negative-engine.test.mjs tests/film-scanner/conversion.test.mjs tests/film-scanner/decoder.test.mjs tests/film-scanner/frame.test.mjs tests/film-scanner/darkroom.test.mjs tests/film-scanner/batch.test.mjs tests/film-scanner/tiff.test.mjs",
     "test:scanner:browser": "playwright test --config=tests/film-scanner/playwright.config.mjs"
   },
   "dependencies": {

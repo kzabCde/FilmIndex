@@ -34,7 +34,7 @@ export function ScannerStudio({ locale, initialMode, stocks=[],initialStock,init
           <button type="button" disabled={editorBusy} aria-pressed={mode === "import"} onClick={() => setMode("import")}>
             <span className={styles.code}>02 / FILE</span>
             <strong>{isTh ? "นำเข้าไฟล์เนกาทีฟ" : "Import negative"}</strong>
-            <span>JPEG / PNG / WebP</span>
+            <span>JPEG / PNG / WebP / TIFF / HEIC*</span>
           </button>
         </div>
         <p className={styles.note}>{isTh ? "ภาพของคุณอยู่ในเบราว์เซอร์ ไม่ส่งไปยังเซิร์ฟเวอร์" : "Your images stay in this browser and are not sent to a server."}</p>
