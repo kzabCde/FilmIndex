@@ -36,5 +36,31 @@ test("legacy URL retains import and reports invalid file in Thai",async({page})=
   const file=page.locator('input[type="file"]');
   await expect(file).toBeVisible();
   await file.setInputFiles({name:"fake.jpg",mimeType:"image/jpeg",buffer:Buffer.from("bad")});
-  await expect(page.getByRole("alert")).toContainText("ไม่รองรับไฟล์นี้");
+  await expect(page.getByRole("alert").filter({hasText:"ไม่รองรับไฟล์นี้"})).toBeVisible();
+});
+
+test("EXIF orientation is normalized and JPEG export keeps oriented dimensions",async({page})=>{
+  await page.goto("/tools/negative-conversion?lang=en");
+  const jpeg=await page.evaluate(()=>{
+    const c=document.createElement("canvas");c.width=64;c.height=32;
+    const ctx=c.getContext("2d");ctx.fillStyle="#aa6633";ctx.fillRect(0,0,64,32);
+    return c.toDataURL("image/jpeg").split(",")[1];
+  });
+  const original=Buffer.from(jpeg,"base64");
+  // APP1 EXIF, little-endian TIFF, one IFD0 orientation SHORT with value 6 (90 degrees CW).
+  const exif=Buffer.from("ffe1002245786966000049492a0008000000010012010300010000000600000000000000","hex");
+  const oriented=Buffer.concat([original.subarray(0,2),exif,original.subarray(2)]);
+  await page.locator('input[type="file"]').setInputFiles({name:"oriented.jpg",mimeType:"image/jpeg",buffer:oriented});
+  await expect(page.getByText("oriented.jpg · 32 × 64 px")).toBeVisible();
+  const pending=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Export full resolution"}).click();
+  const download=await pending;
+  const bytes=await readFile(await download.path());
+  expect(bytes[0]).toBe(255);expect(bytes[1]).toBe(216);
+  const dims=await page.evaluate(async(base64)=>{
+    const img=new Image();img.src="data:image/jpeg;base64,"+base64;await img.decode();
+    return [img.naturalWidth,img.naturalHeight];
+  },bytes.toString("base64"));
+  expect(dims).toEqual([32,64]);
+  expect(download.suggestedFilename()).toBe("oriented-positive.jpg");
 });
