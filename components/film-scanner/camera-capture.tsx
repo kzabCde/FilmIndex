@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cameraConstraints, cameraIssue, captureCameraPhoto, previewDimensions, stopStream, type CameraIssue, type CameraPhoto } from "@/lib/film-scanner/camera";
 import { DEFAULT_SETTINGS, createFilmTransform, estimateFilmBase, type FilmMode, type RGB } from "@/lib/film-scanner/conversion";
+import { assessQuality, type Quality } from "@/lib/film-scanner/frame";
 import { decodeRaster } from "@/lib/film-scanner/decoder";
 import styles from "./camera-capture.module.css";
 
@@ -23,6 +24,7 @@ export function CameraCapture({isTh,onUse,onImport}:{isTh:boolean;onUse:(input:C
   const [positive,setPositive]=useState(true),[guide,setGuide]=useState<Guide>("35mm"),[portrait,setPortrait]=useState(false);
   const [lockedBase,setLockedBase]=useState<RGB|undefined>(undefined),[review,setReview]=useState<Review|null>(null);
   const [previewFailed,setPreviewFailed]=useState(false);
+  const [quality,setQuality]=useState<Quality|null>(null);
   function release(){
     generation.current++;captureAbort.current?.abort();captureAbort.current=null;
     const old=stream.current;stream.current=null;stopStream(old);
@@ -39,7 +41,7 @@ export function CameraCapture({isTh,onUse,onImport}:{isTh:boolean;onUse:(input:C
     return ()=>{alive.current=false;release();if(reviewUrl.current)URL.revokeObjectURL(reviewUrl.current);reviewUrl.current=null;document.removeEventListener("visibilitychange",hide);window.removeEventListener("pagehide",pagehide);};
   },[]);
   async function start(id=device){
-    release();clearReview();setIssue(null);setPreviewFailed(false);setDims({width:0,height:0});setLockedBase(undefined);lastBase.current=[255,255,255];
+    release();clearReview();setIssue(null);setPreviewFailed(false);setQuality(null);setDims({width:0,height:0});setLockedBase(undefined);lastBase.current=[255,255,255];
     if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){setIssue("unsupported");setStatus("idle");return;}
     const token=generation.current;setStatus("starting");
     let next:MediaStream|undefined;
@@ -59,7 +61,7 @@ export function CameraCapture({isTh,onUse,onImport}:{isTh:boolean;onUse:(input:C
   }
   useEffect(()=>{
     if(status!=="live"&&status!=="capturing")return;
-    let lastCalibration=0;
+    let lastCalibration=0,lastQuality=0;
     const tick=()=>{
       const v=video.current,c=canvas.current;
       if(!v||!c||v.readyState<2||!v.videoWidth||!v.videoHeight)return;
@@ -68,9 +70,10 @@ export function CameraCapture({isTh,onUse,onImport}:{isTh:boolean;onUse:(input:C
         if(c.width!==size.width||c.height!==size.height){c.width=size.width;c.height=size.height;}
         const ctx=c.getContext("2d",{willReadFrequently:true});if(!ctx)throw new Error("Canvas unavailable");
         ctx.drawImage(v,0,0,c.width,c.height);
-        if(positive||(!lockedBase&&mode!=="slide")){
+        {
           const frame=ctx.getImageData(0,0,c.width,c.height);
           const now=performance.now();
+          if(lastQuality===0||now-lastQuality>=800){setQuality(assessQuality(frame.data,c.width,c.height));lastQuality=now;}
           if(!lockedBase&&mode!=="slide"&&(lastCalibration===0||now-lastCalibration>=1000)){
             lastBase.current=estimateFilmBase(frame.data,c.width,c.height);lastCalibration=now;
           }
@@ -139,7 +142,7 @@ export function CameraCapture({isTh,onUse,onImport}:{isTh:boolean;onUse:(input:C
           <option value="color-negative">{t("Color negative","เนกาทีฟสี")}</option><option value="black-white">{t("Black & white negative","เนกาทีฟขาวดำ")}</option><option value="slide">{t("Slide / positive","ฟิล์มสไลด์ / โพซิทีฟ")}</option></select></label>
         <label>{t("Frame guide","กรอบช่วยจัดภาพ")}<select data-no-search-enhance="true" value={guide} onChange={e=>setGuide(e.target.value as Guide)}><option value="35mm">35mm · 3:2</option><option value="645">120 · 6×4.5</option><option value="6x6">120 · 6×6</option><option value="6x7">120 · 6×7</option><option value="none">{t("None","ไม่ใช้")}</option></select></label>
         <button type="button" disabled={guide==="none"} aria-pressed={portrait} onClick={()=>setPortrait(p=>!p)}>{portrait?t("Portrait guide","กรอบแนวตั้ง"):t("Landscape guide","กรอบแนวนอน")}</button>
-        {devices.length>0&&<label>{t("Camera","กล้อง")}<select data-no-search-enhance="true" value={device} disabled={status==="starting"||status==="capturing"} onChange={e=>{setDevice(e.target.value);if(status==="live")void start(e.target.value);}}><option value="">{t("Default rear camera","กล้องหลังเริ่มต้น")}</option>{devices.map((d,i)=><option key={d.deviceId} value={d.deviceId}>{d.label||t(`Camera ${i+1}`,`กล้อง ${i+1}`)}</option>)}</select></label>}
+        {devices.length>0&&<label>{t("Camera","กล้อง")}<select aria-label={t("Camera","กล้อง")} data-no-search-enhance="true" value={device} disabled={status==="starting"||status==="capturing"} onChange={e=>{setDevice(e.target.value);if(status==="live")void start(e.target.value);}}><option value="">{t("Default rear camera","กล้องหลังเริ่มต้น")}</option>{devices.map((d,i)=><option key={d.deviceId} value={d.deviceId}>{d.label||t(`Camera ${i+1}`,`กล้อง ${i+1}`)}</option>)}</select></label>}
         <div className={styles.actions}><button type="button" aria-pressed={!positive} onClick={()=>setPositive(false)}>{t("Live negative","เนกาทีฟสด")}</button><button type="button" aria-pressed={positive} onClick={()=>setPositive(true)}>{t("Live positive","โพซิทีฟสด")}</button></div>
         {status==="live"&&mode!=="slide"&&<button type="button" aria-pressed={!!lockedBase} onClick={()=>setLockedBase(lockedBase?undefined:lastBase.current)}>{lockedBase?t("Unlock preview film base","ปลดล็อกฐานฟิล์ม"):t("Lock preview film base","ล็อกฐานฟิล์มตัวอย่าง")}</button>}
         <p className="micro">{t("Guide is visual only; crop in the editor. Preview color is approximate. Base locking does not lock camera exposure or focus.","กรอบใช้จัดภาพเท่านั้น ครอปใน Editor สีตัวอย่างเป็นค่าประมาณ การล็อกฐานฟิล์มไม่ใช่การล็อกค่าแสงหรือโฟกัส")}</p>
@@ -152,6 +155,7 @@ export function CameraCapture({isTh,onUse,onImport}:{isTh:boolean;onUse:(input:C
       <label className={styles.native}>{t("Use device camera","ใช้กล้องของเครื่อง")}<input aria-label={t("Device camera photo","ภาพจากกล้องของเครื่อง")} type="file" accept="image/*" capture="environment" onClick={()=>{release();setStatus("idle");setLockedBase(undefined);}} disabled={status==="capturing"||status==="starting"} onChange={e=>{void native(e.target.files?.[0]);e.target.value="";}}/></label>
       <button type="button" onClick={onImport}>{t("Import an image","ไปที่นำเข้าไฟล์")}</button>
     </div>}
+    {active&&quality&&<div role="status" className={styles.notice}><strong>{t("Capture quality estimate","ประเมินคุณภาพภาพ")}</strong><p className="micro">{t("Detail","รายละเอียด")}: {quality.detail==="low"?t("Low — check focus","ต่ำ — ตรวจโฟกัส"):quality.detail==="moderate"?t("Moderate","ปานกลาง"):t("High","สูง")} · {quality.exposure==="ok"?t("No major clipping detected","ไม่พบการคลิปมาก"):quality.exposure==="dark"?t("Dark clipping — add light","ส่วนมืดคลิป — เพิ่มแสง"):quality.exposure==="bright"?t("Bright clipping — reduce light","ส่วนสว่างคลิป — ลดแสง"):t("Mixed clipping — check lighting","คลิปทั้งมืดและสว่าง — ตรวจแสง")}</p><p className="micro">{t("Heuristic only; film texture and scene affect readings.","เป็นค่าประมาณ เกรนและเนื้อหาภาพมีผลต่อการวัด")}</p></div>}
     {active&&dims.width>0&&<p className="micro">{t("Stream resolution","ความละเอียดสตรีม")} · {dims.width} × {dims.height} px</p>}
     <p className="micro">{t("Still photo capture is preferred when supported; otherwise the full available video frame is used. Native capture can offer higher resolution. No photos are uploaded.","ใช้ภาพนิ่งเมื่ออุปกรณ์รองรับ มิฉะนั้นจะใช้เฟรมวิดีโอเต็มความละเอียดที่มี กล้องของเครื่องอาจให้ความละเอียดสูงกว่า ไม่มีการอัปโหลดภาพ")}</p>
   </section>;

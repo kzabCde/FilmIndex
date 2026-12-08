@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { DEFAULT_SETTINGS, PREVIEW_MAX_SIDE, estimateFilmBase, sampleFilmBase, type RGB, type ConversionSettings, type FilmMode } from "@/lib/film-scanner/conversion";
 import { decodeRaster, RasterError, type RasterSource } from "@/lib/film-scanner/decoder";
 import { cropRect, NO_CROP, renderSize, rotateBy, type CropMargins, type Rotation } from "@/lib/film-scanner/geometry";
-import { drawRaster, renderPreview, exportRaster, type ExportFormat } from "@/lib/film-scanner/render";
+import { drawRaster, renderPreview, exportRaster, geometrySize, type ExportFormat } from "@/lib/film-scanner/render";
 import styles from "./negative-editor.module.css";
 import type { CameraInput } from "./camera-capture";
+import { FrameEditor } from "./frame-editor";
+import type { Quad } from "@/lib/film-scanner/frame";
 
 type View = "positive" | "negative" | "calibration";
 type BaseMode = "auto" | "manual" | "off";
@@ -31,6 +33,8 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange}:{isTh:boo
   const [manualBase,setManualBase]=useState<RGB>([255,255,255]);
   const [crop,setCrop]=useState<CropMargins>(NO_CROP);
   const [rotation,setRotation]=useState<Rotation>(0);
+  const [quad,setQuad]=useState<Quad|null>(null);
+  const [frameOpen,setFrameOpen]=useState(false);
   const [view,setView]=useState<View>("positive");
   const [progress,setProgress]=useState<number|null>(null);
   const [format,setFormat]=useState<ExportFormat>("image/jpeg");
@@ -40,7 +44,7 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange}:{isTh:boo
   const base:RGB=baseMode==="off"?[255,255,255]:baseMode==="manual"?manualBase:loaded?.autoBase??[255,255,255];
   const effective={...settings,base};
   const source=loaded?.source;
-  const size=source?renderSize(cropRect(source.width,source.height,crop),rotation):null;
+  const size=source?geometrySize(source,{crop,rotation,quad}):null;
   useEffect(()=>{
     mounted.current=true;
     return ()=>{mounted.current=false;loadId.current++;exportRef.current?.abort();loadedRef.current?.source.dispose();loadedRef.current=null;};
@@ -51,12 +55,12 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange}:{isTh:boo
       const canvas=canvasRef.current;if(!canvas)return;
       try{
         if(view==="calibration")renderPreview(canvas,loaded.source,{crop:NO_CROP,rotation:0},PREVIEW_MAX_SIDE);
-        else renderPreview(canvas,loaded.source,{crop,rotation},PREVIEW_MAX_SIDE,view==="positive"?{...settings,base:baseMode==="off"?[255,255,255]:baseMode==="manual"?manualBase:loaded.autoBase}:undefined);
+        else renderPreview(canvas,loaded.source,{crop,rotation,quad},PREVIEW_MAX_SIDE,view==="positive"?{...settings,base:baseMode==="off"?[255,255,255]:baseMode==="manual"?manualBase:loaded.autoBase}:undefined);
         setPreviewError(false);
       }catch{setPreviewError(true);}
     });
     return ()=>cancelAnimationFrame(id);
-  },[loaded,settings,baseMode,manualBase,crop,rotation,view]);
+  },[loaded,settings,baseMode,manualBase,crop,rotation,view,quad]);
 
   async function loadFile(file:File|undefined,input?:CameraInput){
     if(!file||exportRef.current)return;
@@ -72,7 +76,7 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange}:{isTh:boo
       const autoBase=estimateFilmBase(sample.data,sample.width,sample.height);
       const value={source:next,sample,autoBase};
       loadedRef.current?.source.dispose();loadedRef.current=value;setLoaded(value);
-      setManualBase(input?.base??autoBase);setBaseMode(input?.base?"manual":"auto");setCrop(NO_CROP);setRotation(0);setView("positive");
+      setManualBase(input?.base??autoBase);setBaseMode(input?.base?"manual":"auto");setCrop(NO_CROP);setRotation(0);setQuad(null);setFrameOpen(false);setView("positive");
       setSettings({...DEFAULT_SETTINGS,mode:input?.mode??DEFAULT_SETTINGS.mode});setPreviewError(false);
     }catch(e){
       next?.dispose();
@@ -102,7 +106,7 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange}:{isTh:boo
     if(!source||busy||exportRef.current)return;
     const controller=new AbortController();exportRef.current=controller;setProgress(0);setError("");
     try{
-      const blob=await exportRaster(source,{crop,rotation},effective,format,controller.signal,p=>{if(mounted.current)setProgress(p);});
+      const blob=await exportRaster(source,{crop,rotation,quad},effective,format,controller.signal,p=>{if(mounted.current)setProgress(p);});
       if(!mounted.current||controller.signal.aborted)return;
       const url=URL.createObjectURL(blob);
       const a=document.createElement("a");a.href=url;
@@ -114,7 +118,7 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange}:{isTh:boo
     }finally{if(exportRef.current===controller)exportRef.current=null;if(mounted.current)setProgress(null);}
   }
   function adjust(key:"exposure"|"contrast"|"red"|"green"|"blue"|"densityRange",value:number){setSettings(s=>({...s,[key]:value}));}
-  function reset(){setSettings(DEFAULT_SETTINGS);setBaseMode("auto");setManualBase(loaded?.autoBase??[255,255,255]);setCrop(NO_CROP);setRotation(0);setView("positive");setError("");}
+  function reset(){setSettings(DEFAULT_SETTINGS);setBaseMode("auto");setManualBase(loaded?.autoBase??[255,255,255]);setCrop(NO_CROP);setRotation(0);setQuad(null);setFrameOpen(false);setView("positive");setError("");}
   const sliders:[key:"exposure"|"contrast"|"red"|"green"|"blue"|"densityRange",label:string,min:number,max:number,step:number][]=[
     ["exposure",t("Exposure (EV)","ค่าแสง (EV)"),-3,3,0.1],["contrast",t("Contrast","ความเปรียบต่าง"),-80,100,1],
     ["densityRange",t("Density range","ช่วงความหนาแน่น"),0.2,3,0.05],
@@ -155,17 +159,20 @@ export function NegativeConversionTool({isTh,cameraInput,onBusyChange}:{isTh:boo
         </div>}
         <div className={styles.group}>
           <strong>{t("Crop & rotate","ครอปและหมุน")}</strong>
+          <button type="button" onClick={()=>setFrameOpen(v=>!v)} aria-expanded={frameOpen}>{t("Detect / adjust film frame","ตรวจจับ / ปรับกรอบฟิล์ม")}</button>
+          {quad&&<button type="button" onClick={()=>{setQuad(null);setView("positive");}}>{t("Clear perspective correction","ล้างการแก้เพอร์สเปกทีฟ")}</button>}
           <div className={styles.toolbar}>
             <button type="button" onClick={()=>{setRotation(r=>rotateBy(r,-90));setView("positive");}}>{t("Rotate left","หมุนซ้าย")}</button>
             <button type="button" onClick={()=>{setRotation(r=>rotateBy(r,90));setView("positive");}}>{t("Rotate right","หมุนขวา")}</button>
           </div>
           {(["left","right","top","bottom"] as const).map(side=><label key={side}>{({left:t("Left","ซ้าย"),right:t("Right","ขวา"),top:t("Top","บน"),bottom:t("Bottom","ล่าง")})[side]} · {crop[side]}%<input type="range" min="0" max="45" step="1" value={crop[side]} onChange={e=>{setCrop(c=>({...c,[side]:Number(e.target.value)}));setView("positive");}}/></label>)}
-          <span className="micro">{t("Crop margins refer to the original before rotation.","ขอบครอปอ้างอิงภาพต้นฉบับก่อนหมุน")}</span>
+          <span className="micro">{t("Crop margins refer to the rectified frame (or original when no frame is applied), before rotation.","ขอบครอปอ้างอิงเฟรมที่แก้เพอร์สเปกทีฟแล้ว หรือภาพต้นฉบับเมื่อไม่ใช้กรอบ ก่อนหมุน")}</span>
         </div>
         {sliders.filter(([key])=>!(settings.mode==="slide"&&key==="densityRange")&&!(settings.mode==="black-white"&&["red","green","blue"].includes(key))).map(([key,label,min,max,step])=><label key={key}>{label} · {settings[key]}<input type="range" min={min} max={max} step={step} value={settings[key]} onChange={e=>{adjust(key,Number(e.target.value));setView("positive");}}/></label>)}
         <button type="button" onClick={reset}>{t("Reset adjustments","คืนค่าเริ่มต้น")}</button>
       </fieldset>
     </div>
+    {loaded&&frameOpen&&<FrameEditor key={loaded.source.file.name+loaded.source.width+loaded.source.height} sample={loaded.sample} quad={quad} isTh={isTh} disabled={busy} onApply={q=>{setQuad(q);setView("positive");setFrameOpen(false);}} onClose={()=>setFrameOpen(false)}/>}
     <div className={styles.exportRow}>
       <label>{t("Export format","รูปแบบส่งออก")}<select data-no-search-enhance="true" disabled={busy} value={format} onChange={e=>setFormat(e.target.value as ExportFormat)}><option value="image/jpeg">JPEG · 95%</option><option value="image/png">PNG</option></select></label>
       <button type="button" className="tool-primary-button" disabled={!source||busy} onClick={()=>void save()}>{t("Export full resolution","บันทึกเต็มความละเอียด")}</button>

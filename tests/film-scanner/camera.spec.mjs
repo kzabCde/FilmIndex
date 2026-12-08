@@ -35,7 +35,7 @@ test("camera live preview, guide, capture, retake and editor handoff",async({pag
   await page.getByRole("button",{name:"Landscape guide"}).click();
   await page.getByLabel("Camera",{exact:true}).selectOption("other");
   await expect(capture).toBeVisible();
-  await expect.poll(()=>page.evaluate(()=>window.__scannerRequests.at(-1).video.deviceId.exact)).toBe("other");
+  await expect.poll(()=>page.evaluate(()=>window.__scannerRequests.at(-1)?.video.deviceId?.exact)).toBe("other");
   await page.getByRole("button",{name:"Capture photo"}).click();
   await expect(page.getByAltText("Captured original")).toBeVisible();
   await expect(page.getByText("960 × 640 px · Video frame")).toBeVisible();

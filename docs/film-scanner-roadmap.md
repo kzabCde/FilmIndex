@@ -5,7 +5,7 @@ This single draft PR is developed incrementally. No database migration, backend,
 - [x] M01 — shared studio routes, responsive source selector, TH/EN, existing theme, extracted legacy conversion math, existing upload/PNG workflow and regression fixtures.
 - [x] M02 — robust decoding, profiles, film base calibration, manual geometry, full-resolution JPEG/PNG export.
 - [x] M03 — mobile camera permission, live positive preview, capture and native fallback.
-- [ ] M04 — frame detection, perspective, focus/exposure checks.
+- [x] M04 — frame detection, perspective, focus/exposure checks.
 - [ ] M05 — digital darkroom editing and history.
 - [ ] M06 — batch/roll workflow.
 - [ ] M07 — advanced formats and performance.
@@ -41,3 +41,12 @@ Automated Chromium smoke tests now run against the production build (`npm run te
 - Review original dimensions and capture method; Retake discards the photo; Use photo passes the original file and film mode to M02. Locked base only carries into the editor for video-frame capture; still/native images are recalibrated because their exposure may differ. The original import/editor state is retained until acceptance.
 - Stop, switching modes, background/pagehide, navigation and permission races release tracks; stale captures are discarded. Camera access errors include actionable import/native fallback.
 - Tests cover synthetic camera stream, positive/negative preview, capture, retake, editor handoff, camera release, native file fallback and denied permission. Real devices and camera hardware/optical quality remain unverified. M04 auto frame detection is not started.
+
+## M04 scope
+
+- Conservative local frame detection on the 720 px uncropped sample using Otsu threshold, both contrast polarities, connected components, boundary contrast, convex corner and fill checks. The score is heuristic, not a probability; no candidate is applied automatically.
+- Manual four-point editing by drag or accessible numeric coordinates, confirm/cancel, invalid/crossed frame rejection, clear/reset. The frame applies to imported or captured photos in the shared editor. Manual crop margins then refer to the rectified frame and rotation remains available.
+- Projective homography and bilinear sampling, shared geometry across preview and original-resolution export. Rectified dimensions use mean opposite-edge lengths, not the preview dimensions. Row tiles bound temporary output processing; full source decoding still requires memory.
+- Live camera estimates central detail using Laplacian variance and clipping from unconverted pixels at about 1 Hz; not a calibrated focus/exposure measurement. No automatic shutter, hardware lock, or real-film accuracy claims.
+- M03 regression: camera device selector has explicit accessible name; synthetic test polls safely. M04 fixtures cover detection, invalid geometry, mapping, rotation, quality, and browser export dimensions.
+- Real-world difficult frames, optical accuracy, iOS/Android and memory stress remain to be verified. No new dependencies, backend, or database migration.
