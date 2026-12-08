@@ -12,6 +12,7 @@ export function decodeBaselineTiff(buffer:ArrayBuffer,maxPixels=40_000_000):Tiff
  const tags=new Map<number,number[]>();
  for(let i=0;i<count;i++){
   const off=ifd+2+i*12,tag=v.getUint16(off,le),type=v.getUint16(off+2,le),n=v.getUint32(off+4,le);
+  if(tag===50706||tag===50707||tag===33421||tag===33422)return bad(); // Do not interpret DNG/CFA as a baseline scan.
   if(![256,257,258,259,262,273,274,277,278,279,284,339].includes(tag))continue;
   const size=type===3?2:type===4?4:0;
   if(!size||n<1||n>100000)return bad();

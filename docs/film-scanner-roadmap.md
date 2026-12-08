@@ -9,7 +9,7 @@ This single draft PR is developed incrementally. No database migration, backend,
 - [x] M05 — digital darkroom editing and history.
 - [x] M06 — batch/roll workflow.
 - [x] M07 (partial advanced formats; see limitations) — advanced formats and performance.
-- [ ] M08 — browser/device QA and release review.
+- [x] M08 (automated QA infrastructure; release gates remain open) — browser/device QA and release review.
 
 ## M01 scope
 
@@ -73,3 +73,9 @@ Automated Chromium smoke tests now run against the production build (`npm run te
 - HEIC/HEIF container recognition with browser-native decode only; capability is device dependent, explicit JPEG/PNG conversion fallback if unavailable. No codec bundled.
 - Export color tile processing uses a dedicated module worker with transferable buffer copy, cancellation, timeout, CPU fallback and disposal. Geometry, preview, detail filters, image decode and encoding still use main thread. No WebGL acceleration; full raster memory and device canvas limits remain.
 - PNG and VP8X dimension preflight, TIFF validates strips/pixels before output allocation. No silent output resizing.
+
+## M08 scope
+
+- CI runs full Chromium regression and cross-engine smoke matrix (Chromium, Firefox, WebKit, emulated Android/iOS). Ubuntu 24.04 runner selected for browser dependency compatibility.
+- Cross-engine smoke covers local file import, edit/history, exact PNG dimensions, no mutating network requests during workflow, TH UI and camera-to-import navigation.
+- Release candidate checklist and manual gates in docs/film-scanner-release-checklist.md. No physical-device claims, production deploy or version bump. M07 partial-format and performance limitations are explicit.

@@ -204,3 +204,7 @@ Do not add external imagery with unclear provenance. Every external image record
 ## Credit
 
 FilmIndex is developed by [NowhereDev](https://nowheredev.vercel.app/). The public site footer includes a `by NowhereDev` credit.
+
+## Film Scanner Studio (v0.11.0 release candidate)
+
+The scanner routes share a local camera/import editor, generic negative/slide conversion, perspective correction, darkroom controls, per-frame roll queue, ZIP export, roll logbook metadata, baseline TIFF input and browser-native HEIC where supported. Images never need a server upload. 16-bit TIFF input is quantized to 8-bit; true 16-bit/RAW, compressed TIFF and universal HEIC are not supported. Queue state is in memory; only presets and logbook metadata are persisted. See [roadmap](docs/film-scanner-roadmap.md) and [release checklist](docs/film-scanner-release-checklist.md) for limits and verification.
