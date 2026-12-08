@@ -1,0 +1,23 @@
+.editor{min-width:0;display:grid;gap:14px}
+.workspace{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(240px,.8fr);gap:16px;align-items:start}
+.previewColumn{min-width:0;display:grid;gap:8px}
+.preview{min-height:240px;display:grid;place-items:center;background:#171716;color:#eee;border:1px solid var(--line);padding:8px;overflow:hidden}
+.preview canvas{display:block;max-width:100%;max-height:65vh;width:auto;height:auto;object-fit:contain}
+.preview canvas[hidden]{display:none}
+.picker{cursor:crosshair;touch-action:manipulation}
+.toolbar,.exportRow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.toolbar button,.controls button,.exportRow button:not(:global(.tool-primary-button)){border:1px solid var(--line);background:var(--bg);color:var(--text);padding:8px 12px;min-height:44px;cursor:pointer;font:inherit}
+.toolbar button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:-2px}
+.controls{min-width:0;display:grid;gap:12px;border:1px solid var(--line);padding:14px;background:var(--bg)}
+.controls legend{font-weight:700}
+.controls label,.exportRow label{display:grid;gap:5px;font-size:13px;color:var(--text);min-width:0}
+.controls select,.exportRow select{max-width:100%;min-height:40px;color:var(--text);background:var(--bg);border:1px solid var(--line);font:inherit}
+.controls input[type=range]{width:100%;min-width:0;accent-color:var(--text)}
+.controls input[type=color]{width:100%;height:36px;border:1px solid var(--line);background:var(--bg)}
+.group{display:grid;gap:9px;padding:10px 0;border-block-start:1px solid var(--line)}
+.file{overflow-wrap:anywhere;color:var(--muted);font-size:13px;margin:0}
+.error{border:1px solid var(--line);padding:12px;overflow-wrap:anywhere}
+.exportRow progress{max-width:100%}
+.editor button:disabled{opacity:.55;cursor:not-allowed}
+.editor button:focus-visible,.editor input:focus-visible,.editor select:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+@media(max-width:760px){.workspace{grid-template-columns:minmax(0,1fr)}.preview{min-height:180px}.preview canvas{max-height:50vh}.exportRow{align-items:stretch}.exportRow label{flex:1 1 130px}}

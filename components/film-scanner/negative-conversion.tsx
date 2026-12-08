@@ -1,100 +1,170 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { convertLegacyNegative, LEGACY_PREVIEW_MAX_SIDE } from "@/lib/film-scanner/negative-engine";
+import { DEFAULT_SETTINGS, PREVIEW_MAX_SIDE, estimateFilmBase, sampleFilmBase, type RGB, type ConversionSettings, type FilmMode } from "@/lib/film-scanner/conversion";
+import { decodeRaster, RasterError, type RasterSource } from "@/lib/film-scanner/decoder";
+import { cropRect, NO_CROP, renderSize, rotateBy, type CropMargins, type Rotation } from "@/lib/film-scanner/geometry";
+import { drawRaster, renderPreview, exportRaster, type ExportFormat } from "@/lib/film-scanner/render";
+import styles from "./negative-editor.module.css";
 
-export function NegativeConversionTool({ isTh }: { isTh: boolean }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const imageRef = useRef<HTMLImageElement | null>(null);
-  const [imageVersion, setImageVersion] = useState(0);
-  const [fileName, setFileName] = useState("");
-  const [error, setError] = useState("");
-  const loadId = useRef(0);
-  useEffect(() => () => { loadId.current += 1; }, []);
-  const [autoMask, setAutoMask] = useState(true);
-  const [exposure, setExposure] = useState(0);
-  const [contrast, setContrast] = useState(0);
-  const [red, setRed] = useState(100);
-  const [green, setGreen] = useState(100);
-  const [blue, setBlue] = useState(100);
+type View = "positive" | "negative" | "calibration";
+type BaseMode = "auto" | "manual" | "off";
+type Loaded = {source:RasterSource; sample:ImageData; autoBase:RGB};
+const ACCEPT="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+const rgbHex=(rgb:RGB)=>"#"+rgb.map(v=>Math.round(v).toString(16).padStart(2,"0")).join("");
+const hexRgb=(hex:string):RGB=>[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];
 
-  useEffect(() => {
-    const image = imageRef.current;
-    const canvas = canvasRef.current;
-    if (!image || !canvas) return;
-    const maxSide = LEGACY_PREVIEW_MAX_SIDE;
-    const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
-    const width = Math.max(1, Math.round(image.naturalWidth * scale));
-    const height = Math.max(1, Math.round(image.naturalHeight * scale));
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) return;
-    context.drawImage(image, 0, 0, width, height);
-    const frame = context.getImageData(0, 0, width, height);
-    convertLegacyNegative(frame.data, width, height, { autoMask, exposure, contrast, red, green, blue });
-    context.putImageData(frame, 0, 0);
-  }, [imageVersion, autoMask, exposure, contrast, red, green, blue]);
+export function NegativeConversionTool({isTh}:{isTh:boolean}) {
+  const t=(en:string,th:string)=>isTh?th:en;
+  const canvasRef=useRef<HTMLCanvasElement>(null);
+  const loadedRef=useRef<Loaded|null>(null);
+  const loadId=useRef(0);
+  const exportRef=useRef<AbortController|null>(null);
+  const mounted=useRef(false);
+  const [loaded,setLoaded]=useState<Loaded|null>(null);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState("");
+  const [previewError,setPreviewError]=useState(false);
+  const [settings,setSettings]=useState<ConversionSettings>(DEFAULT_SETTINGS);
+  const [baseMode,setBaseMode]=useState<BaseMode>("auto");
+  const [manualBase,setManualBase]=useState<RGB>([255,255,255]);
+  const [crop,setCrop]=useState<CropMargins>(NO_CROP);
+  const [rotation,setRotation]=useState<Rotation>(0);
+  const [view,setView]=useState<View>("positive");
+  const [progress,setProgress]=useState<number|null>(null);
+  const [format,setFormat]=useState<ExportFormat>("image/jpeg");
+  const busy=loading||progress!==null;
+  const base:RGB=baseMode==="off"?[255,255,255]:baseMode==="manual"?manualBase:loaded?.autoBase??[255,255,255];
+  const effective={...settings,base};
+  const source=loaded?.source;
+  const size=source?renderSize(cropRect(source.width,source.height,crop),rotation):null;
+  useEffect(()=>{
+    mounted.current=true;
+    return ()=>{mounted.current=false;loadId.current++;exportRef.current?.abort();loadedRef.current?.source.dispose();loadedRef.current=null;};
+  },[]);
+  useEffect(()=>{
+    if(!loaded||!canvasRef.current)return;
+    const id=requestAnimationFrame(()=>{
+      const canvas=canvasRef.current;if(!canvas)return;
+      try{
+        if(view==="calibration")renderPreview(canvas,loaded.source,{crop:NO_CROP,rotation:0},PREVIEW_MAX_SIDE);
+        else renderPreview(canvas,loaded.source,{crop,rotation},PREVIEW_MAX_SIDE,view==="positive"?{...settings,base:baseMode==="off"?[255,255,255]:baseMode==="manual"?manualBase:loaded.autoBase}:undefined);
+        setPreviewError(false);
+      }catch{setPreviewError(true);}
+    });
+    return ()=>cancelAnimationFrame(id);
+  },[loaded,settings,baseMode,manualBase,crop,rotation,view]);
 
-  function loadFile(file: File | undefined) {
-    if (!file) return;
-    const id = ++loadId.current;
-    setError("");
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) && !(file.type === "" && /\.(jpe?g|png|webp)$/i.test(file.name))) {
-      setError(isTh ? "รองรับ JPG, PNG และ WebP ในรุ่นนี้" : "This version supports JPG, PNG and WebP.");
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      URL.revokeObjectURL(url);
-      if (id !== loadId.current) return;
-      imageRef.current = image;
-      setFileName(file.name);
-      setImageVersion((value) => value + 1);
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      if (id !== loadId.current) return;
-      setError(isTh ? "ไม่สามารถอ่านภาพนี้ได้ กรุณาลองไฟล์อื่น" : "Could not decode this image. Try another file.");
-    };
-    image.src = url;
+  async function loadFile(file:File|undefined){
+    if(!file||exportRef.current)return;
+    const id=++loadId.current;setLoading(true);setError("");
+    let next:RasterSource|undefined;
+    try{
+      next=await decodeRaster(file);
+      if(!mounted.current||id!==loadId.current){next.dispose();return;}
+      const temp=document.createElement("canvas");
+      let sample:ImageData;
+      try{const ctx=drawRaster(temp,next,{crop:NO_CROP,rotation:0},720);sample=ctx.getImageData(0,0,temp.width,temp.height);}
+      finally{temp.width=1;temp.height=1;}
+      const autoBase=estimateFilmBase(sample.data,sample.width,sample.height);
+      const value={source:next,sample,autoBase};
+      loadedRef.current?.source.dispose();loadedRef.current=value;setLoaded(value);
+      setManualBase(autoBase);setBaseMode("auto");setCrop(NO_CROP);setRotation(0);setView("positive");
+      setSettings(DEFAULT_SETTINGS);setPreviewError(false);
+    }catch(e){
+      next?.dispose();
+      if(mounted.current&&id===loadId.current){
+        const code=e instanceof RasterError?e.code:"decode";
+        setError(code==="format"?t("Unsupported file. Select JPEG, PNG or WebP.","ไม่รองรับไฟล์นี้ กรุณาเลือก JPEG, PNG หรือ WebP"):
+          code==="size"?t("File exceeds 80 MiB.","ไฟล์มีขนาดเกิน 80 MiB"):
+          code==="pixels"?t("Image exceeds the 40 MP limit.","ภาพมีความละเอียดเกิน 40 MP"):
+          t("Could not decode this image. Try another file.","ไม่สามารถอ่านภาพนี้ได้ กรุณาลองไฟล์อื่น"));
+      }
+    }finally{if(mounted.current&&id===loadId.current)setLoading(false);}
   }
-
-  function exportPng() {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${fileName.replace(/\.[^.]+$/, "") || "film-negative"}-positive.png`;
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }, "image/png");
+  function pickBase(event:React.PointerEvent<HTMLCanvasElement>){
+    if(view!=="calibration"||!loaded||busy)return;
+    const rect=event.currentTarget.getBoundingClientRect();
+    if(!rect.width||!rect.height)return;
+    const x=(event.clientX-rect.left)/rect.width*loaded.sample.width;
+    const y=(event.clientY-rect.top)/rect.height*loaded.sample.height;
+    const rgb=sampleFilmBase(loaded.sample.data,loaded.sample.width,loaded.sample.height,x,y);
+    if(rgb){setManualBase(rgb);setBaseMode("manual");setView("positive");}
+    else setError(t("Choose an opaque, unexposed film base.","เลือกฐานฟิล์มที่ไม่โปร่งใสและไม่ถูกแสง"));
   }
-
-  return <section className="tool-card tool-detail-card negative-tool">
-    <div className="negative-upload">
-      <label className="negative-drop"><strong>{isTh ? "เลือกภาพเนกาทีฟ" : "Choose negative image"}</strong><span>{isTh ? "JPG / PNG / WebP · ประมวลผลใน browser" : "JPG / PNG / WebP · processed in your browser"}</span><input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" onChange={(event) => { loadFile(event.target.files?.[0]); event.target.value = ""; }} /></label>
-      {fileName ? <span className="tool-status-pill">{fileName}</span> : null}
-    </div>
-    {error ? <p role="alert" className="micro warning">{error}</p> : null}
-    <div className="negative-workspace">
-      <div className="negative-preview"><canvas ref={canvasRef} /><span className="negative-placeholder">{fileName ? "" : (isTh ? "ภาพ Preview จะแสดงที่นี่" : "Preview appears here")}</span></div>
-      <div className="negative-controls">
-        <label className="toggle-row"><input type="checkbox" checked={autoMask} onChange={(event) => setAutoMask(event.target.checked)} /><span>{isTh ? "ลดสีส้มของฐานฟิล์มอัตโนมัติ" : "Auto orange-mask neutralization"}</span></label>
-        <label><span>{isTh ? "ค่าแสง" : "Exposure"} {exposure > 0 ? "+" : ""}{exposure.toFixed(1)} EV</span><input type="range" min="-3" max="3" step="0.1" value={exposure} onChange={(event) => setExposure(Number(event.target.value))} /></label>
-        <label><span>{isTh ? "ความเปรียบต่าง" : "Contrast"} {contrast}</span><input type="range" min="-80" max="100" step="1" value={contrast} onChange={(event) => setContrast(Number(event.target.value))} /></label>
-        <label><span>{isTh ? "แดง" : "Red"} {red}%</span><input type="range" min="25" max="200" value={red} onChange={(event) => setRed(Number(event.target.value))} /></label>
-        <label><span>{isTh ? "เขียว" : "Green"} {green}%</span><input type="range" min="25" max="200" value={green} onChange={(event) => setGreen(Number(event.target.value))} /></label>
-        <label><span>{isTh ? "น้ำเงิน" : "Blue"} {blue}%</span><input type="range" min="25" max="200" value={blue} onChange={(event) => setBlue(Number(event.target.value))} /></label>
-        <button type="button" className="tool-primary-button" onClick={exportPng} disabled={!fileName}>{isTh ? "บันทึก PNG" : "Export PNG"}</button>
+  async function save(){
+    if(!source||busy||exportRef.current)return;
+    const controller=new AbortController();exportRef.current=controller;setProgress(0);setError("");
+    try{
+      const blob=await exportRaster(source,{crop,rotation},effective,format,controller.signal,p=>{if(mounted.current)setProgress(p);});
+      if(!mounted.current||controller.signal.aborted)return;
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement("a");a.href=url;
+      a.download=source.file.name.replace(/\.[^.]+$/,"")+"-positive."+(format==="image/png"?"png":"jpg");
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }catch(e){
+      if(mounted.current&&!controller.signal.aborted)setError(t("Full-resolution export failed. Your device may not have enough canvas memory. Try a smaller source or tighter crop; no image was silently resized.","ส่งออกเต็มความละเอียดไม่สำเร็จ อุปกรณ์อาจมีหน่วยความจำไม่เพียงพอ ลองใช้ไฟล์เล็กลงหรือครอปให้แคบลง ระบบไม่ได้ลดขนาดภาพโดยอัตโนมัติ"));
+    }finally{if(exportRef.current===controller)exportRef.current=null;if(mounted.current)setProgress(null);}
+  }
+  function adjust(key:"exposure"|"contrast"|"red"|"green"|"blue"|"densityRange",value:number){setSettings(s=>({...s,[key]:value}));}
+  function reset(){setSettings(DEFAULT_SETTINGS);setBaseMode("auto");setManualBase(loaded?.autoBase??[255,255,255]);setCrop(NO_CROP);setRotation(0);setView("positive");setError("");}
+  const sliders:[key:"exposure"|"contrast"|"red"|"green"|"blue"|"densityRange",label:string,min:number,max:number,step:number][]=[
+    ["exposure",t("Exposure (EV)","ค่าแสง (EV)"),-3,3,0.1],["contrast",t("Contrast","ความเปรียบต่าง"),-80,100,1],
+    ["densityRange",t("Density range","ช่วงความหนาแน่น"),0.2,3,0.05],
+    ["red",t("Red (%)","แดง (%)"),25,200,1],["green",t("Green (%)","เขียว (%)"),25,200,1],["blue",t("Blue (%)","น้ำเงิน (%)"),25,200,1]
+  ];
+  return <section className={`tool-card tool-detail-card ${styles.editor}`}>
+    <label className="negative-drop"><strong>{t("Choose negative image","เลือกภาพเนกาทีฟ")}</strong><span>{t("JPEG / PNG / WebP · up to 80 MiB and 40 MP · local processing","JPEG / PNG / WebP · สูงสุด 80 MiB และ 40 MP · ประมวลผลในเครื่อง")}</span>
+      <input type="file" accept={ACCEPT} disabled={busy} onChange={e=>{void loadFile(e.target.files?.[0]);e.target.value="";}}/>
+    </label>
+    {loading&&<p role="status">{t("Decoding image…","กำลังอ่านไฟล์ภาพ…")}</p>}
+    {error&&<p role="alert" className={styles.error}>{error}</p>}
+    {source&&<p className={styles.file}>{source.file.name} · {source.width} × {source.height} px</p>}
+    <div className={styles.workspace}>
+      <div className={styles.previewColumn}>
+        <div className={styles.toolbar} role="group" aria-label={t("Preview mode","โหมดภาพตัวอย่าง")}>
+          <button type="button" disabled={!source||busy} aria-pressed={view==="positive"} onClick={()=>setView("positive")}>{t("Positive","ภาพกลับสี")}</button>
+          <button type="button" disabled={!source||busy} aria-pressed={view==="negative"} onClick={()=>setView("negative")}>{t("Original","ต้นฉบับ")}</button>
+          <button type="button" disabled={!source||busy||settings.mode==="slide"} aria-pressed={view==="calibration"} onClick={()=>setView("calibration")}>{t("Pick film base","เลือกฐานฟิล์ม")}</button>
+        </div>
+        {view==="calibration"&&<p className="micro">{t("Tap a clear unexposed part of the film, not the light source or holder. The uncropped original is shown.","แตะบริเวณฐานฟิล์มที่ไม่ถูกแสง ไม่ใช่แหล่งกำเนิดแสงหรือที่จับฟิล์ม ระบบแสดงภาพต้นฉบับก่อนครอป")}</p>}
+        <div className={styles.preview}>
+          <canvas ref={canvasRef} hidden={!loaded||previewError} className={view==="calibration"?styles.picker:undefined} onPointerDown={pickBase} aria-label={t("Film image preview","ภาพตัวอย่างฟิล์ม")}/>
+          {!loaded&&<p>{t("Import a negative to begin","นำเข้าเนกาทีฟเพื่อเริ่มต้น")}</p>}
+          {previewError&&<p role="alert">{t("Preview unavailable on this device.","อุปกรณ์นี้ไม่สามารถแสดงภาพตัวอย่างได้")}</p>}
+        </div>
+        {size&&<p className="micro">{t("Output after crop and rotation","ขนาดส่งออกหลังครอปและหมุน")} · {size.width} × {size.height} px · {(size.width*size.height/1e6).toFixed(2)} MP</p>}
+        <p className="micro">{t("Preview is reduced for editing. Export renders the original at the displayed output dimensions.","ภาพตัวอย่างลดขนาดเพื่อแก้ไข แต่ส่งออกจากต้นฉบับตามขนาดที่แสดง")}</p>
       </div>
+      <fieldset className={styles.controls} disabled={!loaded||busy}>
+        <legend>{t("Film processing","ประมวลผลฟิล์ม")}</legend>
+        <label>{t("Film type","ชนิดฟิล์ม")}<select data-no-search-enhance="true" value={settings.mode} onChange={e=>{const mode=e.target.value as FilmMode;setSettings(s=>({...s,mode}));setView("positive");}}>
+          <option value="color-negative">{t("Color negative","เนกาทีฟสี")}</option><option value="black-white">{t("Black & white negative","เนกาทีฟขาวดำ")}</option><option value="slide">{t("Slide / positive","ฟิล์มสไลด์ / ภาพโพซิทีฟ")}</option></select></label>
+        {settings.mode!=="slide"&&<div className={styles.group}>
+          <label>{t("Film base correction","ปรับฐานฟิล์ม")}<select data-no-search-enhance="true" value={baseMode} onChange={e=>{setBaseMode(e.target.value as BaseMode);setView("positive");}}>
+            <option value="auto">{t("Auto border estimate","ประมาณจากขอบอัตโนมัติ")}</option><option value="manual">{t("Manual RGB","ปรับ RGB เอง")}</option><option value="off">{t("Off / white base","ปิด / ฐานสีขาว")}</option></select></label>
+          <label>{t("Base color","สีฐานฟิล์ม")} <input type="color" value={rgbHex(base)} onChange={e=>{setManualBase(hexRgb(e.target.value));setBaseMode("manual");}}/></label>
+          <span className="micro">{t("Automatic estimation is a heuristic; select a real film-base patch for best results.","การประมาณอัตโนมัติอาจคลาดเคลื่อน ควรเลือกบริเวณฐานฟิล์มจริง")}</span>
+        </div>}
+        <div className={styles.group}>
+          <strong>{t("Crop & rotate","ครอปและหมุน")}</strong>
+          <div className={styles.toolbar}>
+            <button type="button" onClick={()=>{setRotation(r=>rotateBy(r,-90));setView("positive");}}>{t("Rotate left","หมุนซ้าย")}</button>
+            <button type="button" onClick={()=>{setRotation(r=>rotateBy(r,90));setView("positive");}}>{t("Rotate right","หมุนขวา")}</button>
+          </div>
+          {(["left","right","top","bottom"] as const).map(side=><label key={side}>{({left:t("Left","ซ้าย"),right:t("Right","ขวา"),top:t("Top","บน"),bottom:t("Bottom","ล่าง")})[side]} · {crop[side]}%<input type="range" min="0" max="45" step="1" value={crop[side]} onChange={e=>{setCrop(c=>({...c,[side]:Number(e.target.value)}));setView("positive");}}/></label>)}
+          <span className="micro">{t("Crop margins refer to the original before rotation.","ขอบครอปอ้างอิงภาพต้นฉบับก่อนหมุน")}</span>
+        </div>
+        {sliders.filter(([key])=>!(settings.mode==="slide"&&key==="densityRange")&&!(settings.mode==="black-white"&&["red","green","blue"].includes(key))).map(([key,label,min,max,step])=><label key={key}>{label} · {settings[key]}<input type="range" min={min} max={max} step={step} value={settings[key]} onChange={e=>{adjust(key,Number(e.target.value));setView("positive");}}/></label>)}
+        <button type="button" onClick={reset}>{t("Reset adjustments","คืนค่าเริ่มต้น")}</button>
+      </fieldset>
     </div>
-    <p className="micro">{isTh ? "ไฟล์ภาพไม่ถูกอัปโหลด การ neutralize orange mask ใช้ค่าเฉลี่ยจากขอบภาพ จึงควรมีพื้นที่ฟิล์มฐานติดอยู่ในสแกนเพื่อผลลัพธ์ที่ดีขึ้น" : "The image is never uploaded. Orange-mask neutralization samples the image border, so leaving some unexposed film base in the scan can improve the starting result."}</p>
-    <p className="micro">{isTh ? "M01: ไฟล์ PNG ที่บันทึกมีด้านยาวไม่เกิน 1,800 พิกเซล (หรือเท่าต้นฉบับหากเล็กกว่า) ระบบส่งออกเต็มความละเอียดอยู่ใน M02" : "M01: PNG exports have a maximum long edge of 1,800 px (or the original size if smaller). Full-resolution export is planned for M02."}</p>
+    <div className={styles.exportRow}>
+      <label>{t("Export format","รูปแบบส่งออก")}<select data-no-search-enhance="true" disabled={busy} value={format} onChange={e=>setFormat(e.target.value as ExportFormat)}><option value="image/jpeg">JPEG · 95%</option><option value="image/png">PNG</option></select></label>
+      <button type="button" className="tool-primary-button" disabled={!source||busy} onClick={()=>void save()}>{t("Export full resolution","บันทึกเต็มความละเอียด")}</button>
+      {progress!==null&&<><progress aria-label={t("Export progress","ความคืบหน้าการส่งออก")} max="100" value={progress}/><span role="status">{progress}%</span><button type="button" onClick={()=>exportRef.current?.abort()}>{t("Cancel","ยกเลิก")}</button></>}
+    </div>
+    <p className="micro">{t("Original file remains unchanged. Browser-decoded 8-bit sRGB processing; generic profiles are not calibrated to a film stock. JPEG uses a white background for transparency.","ไฟล์ต้นฉบับไม่ถูกแก้ไข ประมวลผล sRGB 8-bit จากเบราว์เซอร์ โปรไฟล์ทั่วไปยังไม่ผ่านการสอบเทียบเฉพาะรุ่นฟิล์ม JPEG ใช้พื้นขาวแทนความโปร่งใส")}</p>
   </section>;
 }
-

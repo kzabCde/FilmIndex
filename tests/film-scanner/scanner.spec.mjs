@@ -1,0 +1,40 @@
+import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+test("shared studio imports a large negative, compares, crops, rotates and exports full size",async({page})=>{
+  await page.goto("/tools/film-scanner?lang=en");
+  await expect(page.getByText("Camera capture is not available yet")).toBeVisible();
+  await page.getByRole("button",{name:"Import an image"}).click();
+  const payload=await page.evaluate(()=>{
+    const c=document.createElement("canvas");c.width=2400;c.height=1600;
+    const ctx=c.getContext("2d");ctx.fillStyle="#dc9650";ctx.fillRect(0,0,2400,1600);ctx.fillStyle="#643c20";ctx.fillRect(100,100,2200,1400);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  await page.locator('input[type="file"]').setInputFiles({name:"negative.png",mimeType:"image/png",buffer:Buffer.from(payload,"base64")});
+  await expect(page.getByText("negative.png · 2400 × 1600 px")).toBeVisible();
+  const canvas=page.locator('canvas[aria-label="Film image preview"]');
+  await expect.poll(()=>canvas.evaluate(c=>c.width)).toBe(1800);
+  await page.getByRole("button",{name:"Original",exact:true}).click();
+  await page.getByRole("button",{name:"Pick film base"}).click();
+  await expect(page.getByText("Tap a clear unexposed part", {exact:false})).toBeVisible();
+  await canvas.click({position:{x:5,y:5}});
+  await expect(page.getByLabel("Film base correction")).toHaveValue("manual");
+  const left=page.getByLabel(/^Left ·/);
+  await left.fill("10");
+  await page.getByRole("button",{name:"Rotate right"}).click();
+  await expect(page.getByText("Output after crop and rotation · 1600 × 2160 px",{exact:false})).toBeVisible();
+  await page.getByLabel("Export format").selectOption("image/png");
+  const pending=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Export full resolution"}).click();
+  const d=await pending;
+  const path=await d.path();const bytes=await readFile(path);
+  expect(bytes.readUInt32BE(16)).toBe(1600);expect(bytes.readUInt32BE(20)).toBe(2160);
+  expect(d.suggestedFilename()).toBe("negative-positive.png");
+});
+test("legacy URL retains import and reports invalid file in Thai",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/tools/negative-conversion?lang=th");
+  const file=page.locator('input[type="file"]');
+  await expect(file).toBeVisible();
+  await file.setInputFiles({name:"fake.jpg",mimeType:"image/jpeg",buffer:Buffer.from("bad")});
+  await expect(page.getByRole("alert")).toContainText("ไม่รองรับไฟล์นี้");
+});

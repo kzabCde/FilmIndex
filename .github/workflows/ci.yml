@@ -24,3 +24,8 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
+
+      - name: Install Chromium for scanner tests
+        run: npx playwright install --with-deps chromium
+      - name: Scanner browser smoke tests
+        run: npm run test:scanner:browser

@@ -4,7 +4,7 @@ FilmIndex is a modern analog photography knowledge database and local-first shoo
 
 ## Film Scanner Studio (development roadmap)
 
-See [M01–M08](docs/film-scanner-roadmap.md). The M01 studio adds `/tools/film-scanner` and preserves `/tools/negative-conversion` with a shared local converter. Camera capture is explicitly planned for M03, not available in M01.
+See [M01–M08](docs/film-scanner-roadmap.md). The M02 studio provides `/tools/film-scanner` and preserves `/tools/negative-conversion` with a shared local converter. It supports JPEG/PNG/WebP, generic density-based negative conversion, film base sampling, crop/rotation and full-resolution JPEG/PNG output subject to device limits. Camera capture is planned for M03.
 
 ## v0.8.0 scope — Database Depth & Data Quality
 

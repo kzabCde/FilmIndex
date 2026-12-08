@@ -6,3 +6,7 @@ out/
 .vercel/
 *.log
 .DS_Store
+
+# Scanner browser test output
+/test-results/
+/playwright-report/
