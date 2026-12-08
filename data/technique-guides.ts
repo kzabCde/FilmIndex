@@ -249,7 +249,7 @@ export const techniqueGuides: Record<string, TechniqueGuide> = {
     mistakesTh: ["คิดว่า DPI ที่ตั้งสูงเท่ากับรายละเอียด Optical จริงที่อ่านได้เสมอ", "ปรับโทนจัดลงในไฟล์ Master เพียงชุดเดียวจนย้อนกลับไม่ได้"],
     checklist: ["Film/holder clean", "Film flat", "Focus checked", "Highlights/shadows not clipped", "Neutral master saved"],
     checklistTh: ["ฟิล์ม/Holder สะอาด", "ฟิล์มราบ", "เช็กโฟกัส", "ไม่ clip เงา/ไฮไลต์", "เก็บ Neutral Master"],
-    relatedTools: ["scan-resolution", "negative-conversion"],
+    relatedTools: ["scan-resolution", "film-scanner", "negative-conversion"],
     referenceImages: [{
       url: commonsFile("Epson F-3200 Film Scanner (3974180129).jpg"),
       sourceName: "Wikimedia Commons",

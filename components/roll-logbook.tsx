@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import {readScanNotes,SCAN_KEY,type ScanNote} from "@/lib/film-scanner/batch";
 import type { Locale } from "@/lib/i18n";
 
 type RollEntry = {
@@ -24,6 +25,7 @@ function makeId() {
 export function RollLogbook({ locale }: { locale: Locale }) {
   const isTh = locale === "th";
   const [rolls, setRolls] = useState<RollEntry[]>([]);
+  const [scanNotes,setScanNotes]=useState<Record<string,ScanNote>>({});
   const [hydrated, setHydrated] = useState(false);
   const [camera, setCamera] = useState("");
   const [film, setFilm] = useState("");
@@ -34,6 +36,7 @@ export function RollLogbook({ locale }: { locale: Locale }) {
 
   useEffect(() => {
     try {
+      setScanNotes(readScanNotes(window.localStorage.getItem(SCAN_KEY)));
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
@@ -128,7 +131,9 @@ export function RollLogbook({ locale }: { locale: Locale }) {
                 <span>{complete ? (isTh ? "ถ่ายครบแล้ว" : "Completed") : (isTh ? `เหลือ ${remaining} เฟรม` : `${remaining} remaining`)}</span>
               </div>
               {roll.notes ? <p className="roll-entry-notes">{roll.notes}</p> : null}
+              {scanNotes[roll.id]&&<p className="micro">{isTh?"ส่งออกล่าสุด":"Last scan export"}: {scanNotes[roll.id].count} {isTh?"เฟรม":"frames"} · {scanNotes[roll.id].date.slice(0,10)}</p>}
               <div className="roll-actions">
+                <a href={`/tools/film-scanner?lang=${locale}&roll=${encodeURIComponent(roll.id)}`}>{isTh?"สแกนม้วนนี้":"Scan this roll"}</a>
                 <button type="button" onClick={() => changeFrames(roll.id, -1)} disabled={roll.framesShot <= 0}>−1</button>
                 <button type="button" onClick={() => changeFrames(roll.id, 1)} disabled={complete}>+1 {isTh ? "เฟรม" : "frame"}</button>
                 <button type="button" className="danger" onClick={() => removeRoll(roll.id)}>{isTh ? "ลบ" : "Delete"}</button>

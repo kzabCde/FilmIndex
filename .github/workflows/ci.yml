@@ -8,7 +8,7 @@ on:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -18,7 +18,17 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Scanner unit tests
+        run: npm run test:scanner
       - name: Typecheck
         run: npm run typecheck
       - name: Build
         run: npm run build
+
+      - name: Install browsers for scanner tests
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Scanner browser smoke tests
+        run: npm run test:scanner:browser
+
+      - name: Scanner cross-platform smoke matrix
+        run: npm run test:scanner:compat
